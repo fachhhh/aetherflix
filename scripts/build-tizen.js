@@ -36,8 +36,11 @@ try {
   if (fs.existsSync(outputWgt)) {
     fs.unlinkSync(outputWgt);
   }
-  const pythonCmd = `python3 -c "import zipfile, os; wgt = zipfile.ZipFile('${outputWgt}', 'w', zipfile.ZIP_DEFLATED); [wgt.write(os.path.join(r, f), os.path.relpath(os.path.join(r, f), '${distDir}')) for r, d, files in os.walk('${distDir}') for f in files if not f.endswith(('.wgt', '.apk', '.dmg', '.exe', '.deb', '.rpm', '.AppImage', '.zip', '.blockmap', '.yaml'))]; wgt.close()"`;
-  execSync(pythonCmd, { stdio: 'inherit' });
+  const safeOut = outputWgt.replace(/\\/g, '/');
+  const safeDist = distDir.replace(/\\/g, '/');
+  const pyScript = `import zipfile, os; wgt = zipfile.ZipFile('${safeOut}', 'w', zipfile.ZIP_DEFLATED); [wgt.write(os.path.join(r, f), os.path.relpath(os.path.join(r, f), '${safeDist}').replace('\\\\', '/')) for r, d, files in os.walk('${safeDist}') for f in files if not f.endswith(('.wgt', '.apk', '.dmg', '.exe', '.deb', '.rpm', '.AppImage', '.zip', '.blockmap', '.yaml'))]; wgt.close()`;
+  const pyBin = process.platform === 'win32' ? 'python' : 'python3';
+  execSync(`${pyBin} -c "${pyScript}"`, { stdio: 'inherit' });
 
   const stats = fs.statSync(outputWgt);
   console.log(`\x1b[32m✓ Successfully created AetherFlix.wgt (${(stats.size / 1024 / 1024).toFixed(2)} MB)\x1b[0m`);

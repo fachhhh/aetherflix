@@ -36,6 +36,9 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const HOST = "0.0.0.0";
 
+// Trust reverse proxy (Render, Cloudflare, etc.) so express-rate-limit reads client IP correctly
+app.set("trust proxy", 1);
+
 // Security & Rate Limiting
 // HiAnime playback fetches hundreds of HLS segments per episode; those
 // token-protected routes must not count against the limits.
@@ -201,7 +204,7 @@ if (fs.existsSync(distPath)) {
 }
 
 // ── Start Server ─────────────────────────────────────────────────────────────
-app.listen(PORT, () => {
+app.listen(PORT, HOST, () => {
   console.log(`
   ╔══════════════════════════════════════════════════════════════╗
   ║                 AETHERFLIX STREAMING SERVER                   ║

@@ -3,6 +3,8 @@ dist
 build
 .git
 .github
+.env
+.env.local
 screenshots
 *.log
 .DS_Store

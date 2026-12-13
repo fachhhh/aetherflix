@@ -57,19 +57,27 @@ export function initWebAdapter() {
 
   const secureMemoryStore = new Map();
 
-  // Pre-fetch server config (e.g. TMDB key passed via Docker env)
+  // Pre-fetch server config (e.g. TMDB key passed via Docker/Render env)
   let serverConfig = null;
-  const serverConfigPromise = fetch(`${getServerBaseUrl()}/api/config`)
-    .then((r) => r.json())
-    .then((cfg) => {
-      serverConfig = cfg;
-      if (cfg?.tmdbApiKey) {
-        secureMemoryStore.set("apikey", cfg.tmdbApiKey);
-        window.dispatchEvent(new Event("streambert:apikey-ready"));
-      }
-      return cfg;
-    })
-    .catch(() => null);
+  const loadServerConfig = () =>
+    fetch(`${getServerBaseUrl()}/api/config`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg) => {
+        if (!cfg) return null;
+        serverConfig = cfg;
+        if (cfg?.tmdbApiKey) {
+          secureMemoryStore.set("apikey", cfg.tmdbApiKey);
+          window.dispatchEvent(new Event("streambert:apikey-ready"));
+        }
+        return cfg;
+      })
+      .catch(() => null);
+
+  let serverConfigPromise = loadServerConfig();
+  window.addEventListener("aetherflix:server-url-changed", () => {
+    serverConfig = null;
+    serverConfigPromise = loadServerConfig();
+  });
 
   window.electron = {
     _isWebPolyfill: true,

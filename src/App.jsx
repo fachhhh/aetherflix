@@ -113,7 +113,7 @@ export default function App() {
     const accentHex = inPlayer
       ? (ACCENT_PRESETS.find((p) => p.id === accentId)?.color ?? null)
       : null;
-    const subtitleLang = storage.get(STORAGE_KEYS.SUBTITLE_LANG) || null;
+    const subtitleLang = storage.get(STORAGE_KEYS.SUBTITLE_LANG) || "id";
     const audioLang = storage.get(STORAGE_KEYS.PREFERRED_AUDIO_LANG) || null;
     return { accentColor: accentHex, subtitleLang, audioLang };
   };

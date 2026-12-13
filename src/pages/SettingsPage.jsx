@@ -559,9 +559,14 @@ function SmartTvServerSection() {
   const testConnection = async () => {
     setChecking(true);
     setCheckResult(null);
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
     try {
       const target = (serverUrl || "").trim().replace(/\/+$/, "");
-      const res = await fetch(`${target}/api/health`, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(
+        `${target}/api/health`,
+        controller ? { signal: controller.signal } : {},
+      );
       if (res.ok) {
         const data = await res.json();
         setCheckResult({
@@ -574,9 +579,10 @@ function SmartTvServerSection() {
     } catch (err) {
       setCheckResult({
         ok: false,
-        message: "Could not reach server. Verify your server IP, port, and WiFi connection.",
+        message: "Could not reach server. Verify your server URL, port, and WiFi connection.",
       });
     } finally {
+      if (timeoutId) clearTimeout(timeoutId);
       setChecking(false);
     }
   };
@@ -588,6 +594,7 @@ function SmartTvServerSection() {
     } else {
       localStorage.removeItem("aetherflix_server_url");
     }
+    window.dispatchEvent(new CustomEvent("aetherflix:server-url-changed"));
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
@@ -2263,7 +2270,7 @@ function SubtitleSettingsSection() {
       storage.get(STORAGE_KEYS.SUBTITLE_ENABLED) !== "0",
   );
   const [lang, setLang] = useState(
-    () => storage.get(STORAGE_KEYS.SUBTITLE_LANG) || "en",
+    () => storage.get(STORAGE_KEYS.SUBTITLE_LANG) || "id",
   );
   const [subdlApiKey, setSubdlApiKey] = useState("");
   const [showSubdlKey, setShowSubdlKey] = useState(false);

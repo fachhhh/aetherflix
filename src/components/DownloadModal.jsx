@@ -435,7 +435,7 @@ export default function DownloadModal({
       mounted = false;
     };
   }, []);
-  const defaultLang = storage.get(STORAGE_KEYS.SUBTITLE_LANG) || "en";
+  const defaultLang = storage.get(STORAGE_KEYS.SUBTITLE_LANG) || "id";
 
   const [subResults, setSubResults] = useState(null);
   const [subSearching, setSubSearching] = useState(false);
