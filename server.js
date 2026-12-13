@@ -25,7 +25,9 @@ const subtitlesService = require("./src/server/subtitlesService");
           ) {
             val = val.slice(1, -1);
           }
-          process.env[key] = val;
+          if (process.env[key] === undefined) {
+            process.env[key] = val;
+          }
         }
       });
     } catch {}
@@ -64,8 +66,14 @@ const apiLimiter = rateLimit({
 app.use(globalLimiter);
 app.use("/api/", apiLimiter);
 
-// Security & CORS
-app.use(cors());
+// Security & CORS (explicitly allow Tizen file:// Origin: null & browser clients)
+app.use(
+  cors({
+    origin: "*",
+    methods: ["GET", "POST", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  }),
+);
 app.use(express.json({ limit: "10mb" }));
 
 let appVersion = "1.0.0";
@@ -88,11 +96,12 @@ app.get("/api/health", (req, res) => {
 // ── Server Config & Pre-seeded API Keys ───────────────────────────────────────
 app.get("/api/config", (req, res) => {
   const tmdbKey = process.env.TMDB_API_KEY || process.env.TMDB_READ_ACCESS_TOKEN || null;
+  const isVercel = Boolean(process.env.VERCEL);
   const isDocker = Boolean(process.env.DOCKER_CONTAINER || process.env.CONTAINER || fs.existsSync("/.dockerenv"));
   res.json({
     app: "AetherFlix",
     version: appVersion,
-    platform: isDocker ? "docker" : "web",
+    platform: isVercel ? "vercel" : isDocker ? "docker" : "web",
     docker: isDocker,
     tmdbApiKey: tmdbKey,
   });
@@ -162,35 +171,36 @@ app.post("/api/subtitles/download", async (req, res) => {
   }
 });
 
-// ── Static Web App Serving ───────────────────────────────────────────────────
-const distPath = path.join(__dirname, "dist");
-if (fs.existsSync(distPath)) {
-  app.use(
-    express.static(distPath, {
-      maxAge: "1d",
-      index: false,
-      setHeaders: (res, filePath) => {
-        if (filePath.endsWith("index.html")) {
-          res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-          res.setHeader("Pragma", "no-cache");
-          res.setHeader("Expires", "0");
-        } else if (filePath.includes("/assets/")) {
-          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-        }
-      },
-    }),
-  );
+// ── Static Web App Serving (handled by Vercel CDN when running on Vercel) ────
+if (!process.env.VERCEL) {
+  const distPath = path.join(__dirname, "dist");
+  if (fs.existsSync(distPath)) {
+    app.use(
+      express.static(distPath, {
+        maxAge: "1d",
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith("index.html")) {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+            res.setHeader("Pragma", "no-cache");
+            res.setHeader("Expires", "0");
+          } else if (filePath.includes("/assets/")) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          }
+        },
+      }),
+    );
 
-  // SPA fallback for client-side routing - always fresh
-  app.use((req, res) => {
-    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    res.setHeader("Pragma", "no-cache");
-    res.setHeader("Expires", "0");
-    res.sendFile(path.join(distPath, "index.html"));
-  });
-} else {
-  app.use((req, res) => {
-    res.send(`
+    // SPA fallback for client-side routing - always fresh
+    app.use((req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  } else {
+    app.use((req, res) => {
+      res.send(`
       <!DOCTYPE html>
       <html>
         <head><title>AetherFlix</title></head>
@@ -200,16 +210,21 @@ if (fs.existsSync(distPath)) {
         </body>
       </html>
     `);
-  });
+    });
+  }
 }
 
-// ── Start Server ─────────────────────────────────────────────────────────────
-app.listen(PORT, HOST, () => {
-  console.log(`
+// ── Start Server (only when executed directly, not in Vercel Serverless) ─────
+if (require.main === module && !process.env.VERCEL) {
+  app.listen(PORT, HOST, () => {
+    console.log(`
   ╔══════════════════════════════════════════════════════════════╗
   ║                 AETHERFLIX STREAMING SERVER                   ║
   ║  Ready at: http://localhost:${PORT}                           ║
   ║  Docker mode: ${Boolean(process.env.DOCKER_CONTAINER || fs.existsSync("/.dockerenv")) ? "Active" : "Local"}                                        ║
   ╚══════════════════════════════════════════════════════════════╝
   `);
-});
+  });
+}
+
+module.exports = app;
