@@ -1376,13 +1376,14 @@ export default function TVPage({
   }, []);
 
   // Attach webview/iframe load events so we know when the new source has painted.
+  // Fallback timeout prevents slow third-party subresources inside the iframe from hiding a ready player.
   // Also poll for video duration so AniSkip markers appear without waiting for the 5s progress tick.
   useEffect(() => {
     if (!playing) return;
     const wv = webviewRef.current;
-    if (!wv) return;
     const done = () => setWebviewLoading(false);
-    if (wv.addEventListener) {
+    const fallbackTimer = setTimeout(done, 2500);
+    if (wv && wv.addEventListener) {
       wv.addEventListener("load", done);
       wv.addEventListener("did-finish-load", done);
       wv.addEventListener("did-fail-load", done);
@@ -1414,7 +1415,8 @@ export default function TVPage({
         }, 1000);
 
     return () => {
-      if (wv.removeEventListener) {
+      clearTimeout(fallbackTimer);
+      if (wv && wv.removeEventListener) {
         wv.removeEventListener("load", done);
         wv.removeEventListener("did-finish-load", done);
         wv.removeEventListener("did-fail-load", done);

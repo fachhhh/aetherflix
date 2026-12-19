@@ -106,15 +106,17 @@ const MediaCard = memo(function MediaCard({
         <div className="card-poster">
           {variant === "landscape" && item.backdrop_path ? (
             <img
-              src={imgUrl(item.backdrop_path, "w780")}
+              src={imgUrl(item.backdrop_path, "w500")}
               alt={title}
               loading="lazy"
+              decoding="async"
             />
           ) : item.poster_path ? (
             <img
               src={imgUrl(item.poster_path, "w342")}
               alt={title}
               loading="lazy"
+              decoding="async"
             />
           ) : (
             <div className="no-poster">

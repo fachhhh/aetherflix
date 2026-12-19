@@ -47,33 +47,6 @@ export default function MediaRow({
           </button>
         </div>
       </div>
-      {ranked && (
-        // Outline of the glyph silhouette: text-stroke would also trace the
-        // variable font's overlapping inner contours.
-        <svg
-          width="0"
-          height="0"
-          style={{ position: "absolute" }}
-          aria-hidden="true"
-        >
-          <filter id="rank-outline">
-            <feMorphology
-              in="SourceAlpha"
-              operator="dilate"
-              radius="2"
-              result="grown"
-            />
-            <feComposite
-              in="grown"
-              in2="SourceAlpha"
-              operator="out"
-              result="ring"
-            />
-            <feFlood floodColor="#ffffff" floodOpacity="0.4" />
-            <feComposite in2="ring" operator="in" />
-          </filter>
-        </svg>
-      )}
       <div
         className={`row-strip${ranked ? " row-strip--ranked" : ""}`}
         ref={strip}

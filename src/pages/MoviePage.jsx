@@ -664,19 +664,21 @@ export default function MoviePage({
     // playerSource: the webview is remounted when the UA mode changes
   }, [playing, gamepadEnabled, playerSource]);
 
-  // Attach webview/iframe load events so we know when the new source has painted
+  // Attach webview/iframe load events so we know when the new source has painted.
+  // Fallback timeout prevents slow third-party subresources inside the iframe from hiding a ready player.
   useEffect(() => {
     if (!playing) return;
     const wv = webviewRef.current;
-    if (!wv) return;
     const done = () => setWebviewLoading(false);
-    if (wv.addEventListener) {
+    const fallbackTimer = setTimeout(done, 2500);
+    if (wv && wv.addEventListener) {
       wv.addEventListener("load", done);
       wv.addEventListener("did-finish-load", done);
       wv.addEventListener("did-fail-load", done);
     }
     return () => {
-      if (wv.removeEventListener) {
+      clearTimeout(fallbackTimer);
+      if (wv && wv.removeEventListener) {
         wv.removeEventListener("load", done);
         wv.removeEventListener("did-finish-load", done);
         wv.removeEventListener("did-fail-load", done);

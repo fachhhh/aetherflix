@@ -35,32 +35,15 @@ function isVisible(el) {
   return rect.bottom > -80 && rect.top < window.innerHeight + 80;
 }
 
-const CLICKABLE_CURSORS = new Set(["pointer", "grab"]);
-
-function collectPointerRoots(root) {
-  const nodes = root.querySelectorAll(
-    "div, span, li, article, section, figure",
-  );
-  const out = [];
-  for (const el of nodes) {
-    if (!CLICKABLE_CURSORS.has(getComputedStyle(el).cursor)) continue;
-    const parent = el.parentElement;
-    if (parent && CLICKABLE_CURSORS.has(getComputedStyle(parent).cursor))
-      continue;
-    if (!isVisible(el)) continue;
-    out.push(el);
-  }
-  return out;
-}
-
 function isModalRoot(el) {
   if (!(el instanceof HTMLElement)) return false;
   const style = getComputedStyle(el);
   if (style.position !== "fixed") return false;
   const rect = el.getBoundingClientRect();
-  // Must cover (most of) the viewport, not just be a small fixed element.
-  return rect.width >= window.innerWidth * 0.6 &&
-    rect.height >= window.innerHeight * 0.6;
+  return (
+    rect.width >= window.innerWidth * 0.6 &&
+    rect.height >= window.innerHeight * 0.6
+  );
 }
 
 function getScopeRoot() {
@@ -74,17 +57,9 @@ function getScopeRoot() {
 function getCandidates() {
   const root = getScopeRoot();
   const semantic = root.querySelectorAll(FOCUSABLE_SELECTOR);
-  const pointerRoots = collectPointerRoots(root);
-  const seen = new Set();
   const out = [];
   for (const el of semantic) {
-    if (!isVisible(el) || seen.has(el)) continue;
-    seen.add(el);
-    out.push(el);
-  }
-  for (const el of pointerRoots) {
-    if (seen.has(el)) continue;
-    seen.add(el);
+    if (!isVisible(el)) continue;
     out.push(el);
   }
   return out;
@@ -106,7 +81,7 @@ export function setGamepadFocus(el, { scroll = true } = {}) {
     currentEl.scrollIntoView?.({
       block: "nearest",
       inline: "nearest",
-      behavior: "smooth",
+      behavior: "auto",
     });
   }
 }

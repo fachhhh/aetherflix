@@ -10,8 +10,7 @@ import {
 } from "../components/Icons";
 import { imgUrl, tmdbFetch } from "../utils/api";
 import { useRatings, getRatingForItem } from "../utils/useRatings";
-import { useImdbRatings, getImdbRatingForItem } from "../utils/useImdbRatings";
-import { isRestricted } from "../utils/ageRating";
+import { isRestricted, getAgeLimitSetting } from "../utils/ageRating";
 import { storage } from "../utils/storage";
 import { loadHomeLayout, loadHomeViewMode } from "../utils/homeLayout";
 
@@ -65,20 +64,7 @@ export default function HomePage({
   const { order: rowOrder, visible: rowVisible } = layout;
 
   const [viewMode] = useState(() => loadHomeViewMode());
-
-  // The "room" behind the panel: last two backdrops, newest fades in on top
-  const [ambient, setAmbient] = useState([null, null]);
-  const previewTimer = useRef(null);
-  const preview = useCallback((item) => {
-    clearTimeout(previewTimer.current);
-    previewTimer.current = setTimeout(() => {
-      const path = item.backdrop_path;
-      if (path)
-        setAmbient(([, cur]) => (cur === path ? [null, cur] : [cur, path]));
-    }, 140);
-  }, []);
-  useEffect(() => () => clearTimeout(previewTimer.current), []);
-  const ambientCur = ambient[1] || hero?.backdrop_path;
+  const ageLimitConfigured = useMemo(() => Number(getAgeLimitSetting(storage)) > 0, []);
 
   const [genreNames, setGenreNames] = useState({});
   useEffect(() => {
@@ -96,21 +82,24 @@ export default function HomePage({
     .filter(Boolean)
     .slice(0, 3);
 
-  // All items for batch ratings fetch
+  // Only fetch per-card age ratings on Home when an age limit is actually enabled
+  // (avoids firing ~100 TMDB + Agregarr requests and 50x re-renders on Home boot).
   const allItems = useMemo(
-    () => [
-      ...inProgress,
-      ...trending.map((i) => ({ ...i, media_type: "movie" })),
-      ...trendingTV.map((i) => ({ ...i, media_type: "tv" })),
-      ...recommendedItems,
-      ...topRatedItems,
-    ],
-    [inProgress, trending, trendingTV, recommendedItems, topRatedItems],
+    () =>
+      ageLimitConfigured
+        ? [
+            ...inProgress,
+            ...trending.map((i) => ({ ...i, media_type: "movie" })),
+            ...trendingTV.map((i) => ({ ...i, media_type: "tv" })),
+            ...recommendedItems,
+            ...topRatedItems,
+          ]
+        : [],
+    [ageLimitConfigured, inProgress, trending, trendingTV, recommendedItems, topRatedItems],
   );
 
   const { ratingsMap, ageLimitSetting } = useRatings(allItems);
-  const imdbRatingsMap = useImdbRatings(allItems);
-  const imdbRatingFor = (item) => getImdbRatingForItem(imdbRatingsMap, item);
+  const imdbRatingFor = useCallback((item) => item?.vote_average || null, []);
 
   const getRating = useCallback(
     (item) => getRatingForItem(item, ratingsMap),
@@ -256,7 +245,6 @@ export default function HomePage({
   const rowProps = {
     imdbRatingFor,
     onSelect,
-    onPreview: preview,
     ratingsMap: enrichedRatingsMap,
     watched,
     onMarkWatched,
@@ -265,12 +253,6 @@ export default function HomePage({
 
   return (
     <>
-      {ambientCur && (
-        <div className="home-ambient" aria-hidden="true">
-          {ambient[0] && <img src={imgUrl(ambient[0], "w300")} alt="" />}
-          <img key={ambientCur} src={imgUrl(ambientCur, "w300")} alt="" />
-        </div>
-      )}
       <div className="home-panel fade-in">
         {/* ── Offline ── */}
         {offline && (
@@ -315,7 +297,9 @@ export default function HomePage({
           <section className="hero-card">
             <img
               className="hero-card-bg"
-              src={imgUrl(hero.backdrop_path, "original")}
+              src={imgUrl(hero.backdrop_path, "w1280")}
+              decoding="async"
+              fetchPriority="high"
               alt=""
             />
             <div className="hero-card-shade" />

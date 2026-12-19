@@ -90,6 +90,7 @@ export function useRatings(items) {
 
     let cancelled = false;
     (async () => {
+      const batched = {};
       for (let i = 0; i < missing.length; i++) {
         if (cancelled) break;
         const item = missing[i];
@@ -108,13 +109,16 @@ export function useRatings(items) {
               ts: Date.now(),
             };
             cacheModified = true;
-            setRatingsMap((prev) => ({ ...prev, [mapKey]: result }));
+            batched[mapKey] = result;
           }
         } catch {}
         // Avoid "hammering" TMDB
         if (i < missing.length - 1) await new Promise((r) => setTimeout(r, 80));
       }
-      // Write cache once at the end instead of after each item
+      // Apply a single batched state update + cache write instead of 50 re-renders
+      if (!cancelled && Object.keys(batched).length) {
+        setRatingsMap((prev) => ({ ...prev, ...batched }));
+      }
       if (cacheModified && !cancelled) writeCache(cache);
     })();
 
