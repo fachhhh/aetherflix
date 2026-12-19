@@ -27,8 +27,13 @@ function detectDefaultDeviceInfo() {
   return { name: "Web Browser", platform: "web", category: "web" };
 }
 
-export default function AuthGateModal({ revoked, onAuthenticated, onOpenAdmin }) {
+export default function AuthGateModal({ revoked, onAuthenticated }) {
   const defaults = detectDefaultDeviceInfo();
+  const isLocalTvApp =
+    typeof window !== "undefined" &&
+    (window.location?.protocol === "file:" ||
+      Boolean(window.tizen) ||
+      Boolean(window.Capacitor));
   const [code, setCode] = useState("");
   const [deviceName, setDeviceName] = useState(defaults.name);
   const [loading, setLoading] = useState(false);
@@ -374,44 +379,33 @@ export default function AuthGateModal({ revoked, onAuthenticated, onOpenAdmin })
           {loading ? "Memverifikasi..." : "Masuk & Aktifkan Perangkat"}
         </button>
 
-        {/* Footer links: Server URL for Tizen TV + Admin Dashboard */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            paddingTop: 10,
-            borderTop: "1px solid rgba(255,255,255,0.08)",
-            fontSize: 12,
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setShowServerCfg((v) => !v)}
+        {/* Footer: Server URL config ONLY shown on native TV/file:// apps */}
+        {isLocalTvApp && (
+          <div
             style={{
-              background: "none",
-              border: "none",
-              color: "#8c90a4",
-              cursor: "pointer",
-              padding: "4px 0",
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              paddingTop: 10,
+              borderTop: "1px solid rgba(255,255,255,0.08)",
+              fontSize: 12,
             }}
           >
-            ⚙ Server URL (TV)
-          </button>
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            style={{
-              background: "none",
-              border: "none",
-              color: "#8c90a4",
-              cursor: "pointer",
-              padding: "4px 0",
-            }}
-          >
-            🛡 Admin Dashboard
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setShowServerCfg((v) => !v)}
+              style={{
+                background: "none",
+                border: "none",
+                color: "#8c90a4",
+                cursor: "pointer",
+                padding: "4px 0",
+              }}
+            >
+              ⚙ Server URL (TV)
+            </button>
+          </div>
+        )}
 
         {showServerCfg && (
           <div

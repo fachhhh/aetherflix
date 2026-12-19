@@ -80,9 +80,13 @@ export default function App() {
     authenticated: true,
     revoked: false,
   });
-  const [showAdmin, setShowAdmin] = useState(
-    () => typeof window !== "undefined" && window.location.hash === "#admin",
-  );
+  const isAdminRoute = () =>
+    typeof window !== "undefined" &&
+    (window.location.pathname === "/admin" ||
+      window.location.pathname === "/admin/" ||
+      window.location.hash === "#admin");
+
+  const [showAdmin, setShowAdmin] = useState(isAdminRoute);
 
   // Check family TOTP auth status on startup & when server URL changes
   const checkAuthStatus = useCallback(async () => {
@@ -114,16 +118,18 @@ export default function App() {
     const onUrlChange = () => checkAuthStatus();
     const onRevoked = () =>
       setAuthState({ checked: true, authRequired: true, authenticated: false, revoked: true });
-    const onHash = () => {
-      if (window.location.hash === "#admin") setShowAdmin(true);
+    const onRouteChange = () => {
+      if (isAdminRoute()) setShowAdmin(true);
     };
     window.addEventListener("aetherflix:server-url-changed", onUrlChange);
     window.addEventListener("aetherflix:session-revoked", onRevoked);
-    window.addEventListener("hashchange", onHash);
+    window.addEventListener("hashchange", onRouteChange);
+    window.addEventListener("popstate", onRouteChange);
     return () => {
       window.removeEventListener("aetherflix:server-url-changed", onUrlChange);
       window.removeEventListener("aetherflix:session-revoked", onRevoked);
-      window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("hashchange", onRouteChange);
+      window.removeEventListener("popstate", onRouteChange);
     };
   }, [checkAuthStatus]);
 
@@ -1098,6 +1104,18 @@ export default function App() {
     [navigate],
   );
 
+  const closeAdmin = () => {
+    setShowAdmin(false);
+    if (
+      typeof window !== "undefined" &&
+      (window.location.pathname === "/admin" ||
+        window.location.pathname === "/admin/" ||
+        window.location.hash === "#admin")
+    ) {
+      window.history.replaceState(null, "", "/");
+    }
+  };
+
   if (!authState.checked) return null; // wait for auth status check
   if (authState.authRequired && !authState.authenticated) {
     return (
@@ -1112,9 +1130,8 @@ export default function App() {
               revoked: false,
             });
           }}
-          onOpenAdmin={() => setShowAdmin(true)}
         />
-        {showAdmin && <AdminDashboard onClose={() => setShowAdmin(false)} />}
+        {showAdmin && <AdminDashboard onClose={closeAdmin} />}
       </>
     );
   }
@@ -1134,7 +1151,6 @@ export default function App() {
           onNavigate={navigate}
           onSearch={() => setShowSearch(true)}
           savedList={savedList}
-          onOpenAdmin={() => setShowAdmin(true)}
           activeDownloads={activeDownloadCount}
           onReorderSaved={handleReorderSaved}
           onRemoveSaved={toggleSave}
@@ -1582,16 +1598,7 @@ export default function App() {
         {showShortcuts && (
           <KeyboardShortcutsModal onClose={() => setShowShortcuts(false)} />
         )}
-        {showAdmin && (
-          <AdminDashboard
-            onClose={() => {
-              setShowAdmin(false);
-              if (window.location.hash === "#admin") {
-                window.history.replaceState(null, "", window.location.pathname + window.location.search);
-              }
-            }}
-          />
-        )}
+        {showAdmin && <AdminDashboard onClose={closeAdmin} />}
       </div>
     </ErrorBoundary>
   );
