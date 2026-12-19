@@ -53,7 +53,9 @@ export default function AuthGateModal({ revoked, onAuthenticated }) {
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (document.activeElement?.tagName === "INPUT" && document.activeElement !== hiddenInputRef.current) {
+      // Skip when any input (including the hidden OTP input) is focused,
+      // otherwise both keydown and input onChange fire and double each digit!
+      if (document.activeElement?.tagName === "INPUT") {
         return;
       }
       if (/^[0-9]$/.test(e.key)) {
