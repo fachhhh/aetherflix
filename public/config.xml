@@ -5,21 +5,23 @@
         version="1.2.1" 
         viewmodes="maximized">
     <tizen:application id="aetherflix.AetherFlix" 
-                       exec="index.html" 
                        package="aetherflix" 
-                       required_version="3.0"/>
+                       required_version="2.3"/>
     <content src="index.html"/>
+    <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
     <name>AetherFlix</name>
     <description>AetherFlix - Universal Smart TV &amp; Web Streaming</description>
     <icon src="logo.png"/>
     <tizen:privilege name="http://tizen.org/privilege/internet"/>
     <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
     <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+    <tizen:profile name="tv-samsung"/>
     <tizen:setting screen-orientation="landscape" 
                    context-menu="enable" 
                    background-support="disable" 
                    encryption="disable" 
-                   install-location="auto"/>
-    <tizen:allow-navigation>*</tizen:allow-navigation>
+                   install-location="auto"
+                   hwkey-event="enable"/>
+    <tizen:allow-navigation>aetherflix-eight.vercel.app *.vercel.app *.*</tizen:allow-navigation>
     <access origin="*" subdomains="true"/>
 </widget>

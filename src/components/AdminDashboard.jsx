@@ -258,7 +258,10 @@ export default function AdminDashboard({ onClose }) {
       <div
         style={{
           position: "fixed",
-          inset: 0,
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
           zIndex: 100000,
           background: "rgba(7, 8, 13, 0.96)",
           backdropFilter: "blur(8px)",
@@ -402,7 +405,10 @@ export default function AdminDashboard({ onClose }) {
     <div
       style={{
         position: "fixed",
-        inset: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
         zIndex: 100000,
         background: "#0b0d14",
         color: "#f3f4f6",

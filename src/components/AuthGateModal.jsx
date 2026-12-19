@@ -133,7 +133,12 @@ export default function AuthGateModal({ revoked, onAuthenticated }) {
     <div
       style={{
         position: "fixed",
-        inset: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        width: "100vw",
+        height: "100vh",
         zIndex: 99999,
         background: "radial-gradient(circle at top, #1b1b26 0%, #09090d 70%)",
         color: "#f4f4f7",
