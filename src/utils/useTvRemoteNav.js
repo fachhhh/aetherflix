@@ -6,6 +6,8 @@ import {
   ensureInitialFocus,
 } from "./gamepadSpatialNav";
 import { isPlayerGamepadActive } from "./gamepadPlayerState";
+import { isTvGridActive, invokeTopTvFocusBack } from "./useTvGridController";
+import { isTvMode } from "./tvMode";
 
 /**
  * Universal TV Remote & D-Pad Keyboard Navigation for AetherFlix.
@@ -26,6 +28,18 @@ export function useTvRemoteNav({ onBack, onOpenSearch }) {
     let lastNavTs = 0;
 
     function handleKeyDown(e) {
+      // When the Imperative 2D Grid (HomePage TV mode) is active and no modal is open,
+      // stand down completely so there is no double keydown listener or focus conflict.
+      if (
+        isTvMode &&
+        isTvGridActive() &&
+        !document.querySelector(
+          '[data-gamepad-scope="modal"], .modal-overlay, .tv-exit-overlay',
+        )
+      ) {
+        return;
+      }
+
       // When a video is playing, allow media controls or let the player handle it
       if (isPlayerGamepadActive()) {
         if (
@@ -37,6 +51,7 @@ export function useTvRemoteNav({ onBack, onOpenSearch }) {
           e.keyCode === 27
         ) {
           e.preventDefault();
+          if (isTvMode && invokeTopTvFocusBack()) return;
           if (!dismissActiveOverlay()) {
             onBackRef.current?.();
           }
@@ -56,10 +71,12 @@ export function useTvRemoteNav({ onBack, onOpenSearch }) {
         e.key === "BrowserBack" ||
         e.key === "XF86Back" ||
         e.keyCode === 10009 ||
-        e.keyCode === 4;
+        e.keyCode === 4 ||
+        (isTvMode && !isInput && (e.key === "Backspace" || e.keyCode === 8));
 
       if (isBackKey) {
         e.preventDefault();
+        if (isTvMode && invokeTopTvFocusBack()) return;
         if (!dismissActiveOverlay()) {
           onBackRef.current?.();
         }
@@ -109,6 +126,7 @@ export function useTvRemoteNav({ onBack, onOpenSearch }) {
     // Samsung Tizen hardware back button listener
     function handleTizenHwKey(e) {
       if (e.keyName === "back") {
+        if (isTvMode && invokeTopTvFocusBack()) return;
         if (!dismissActiveOverlay()) {
           onBackRef.current?.();
         }

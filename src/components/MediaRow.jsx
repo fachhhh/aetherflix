@@ -1,12 +1,14 @@
-import { useRef } from "react";
+import { useRef, memo } from "react";
 import MediaCard from "./MediaCard";
 import { ChevronLeftIcon, ChevronRightIcon } from "./Icons";
+import { isTvMode } from "../utils/tvMode";
 
 /**
- * Horizontal snap strip of 16:9 backdrop cards. `ranked` switches to poster
- * cards behind large outlined rank numerals (Top 10).
+ * Horizontal strip of cards.
+ * - In Standard Web/Mobile/Philips mode: native scrollable snap strip.
+ * - In Samsung Tizen TV mode: imperative translate3d track with VRAM row windowing.
  */
-export default function MediaRow({
+const MediaRow = memo(function MediaRow({
   title,
   items,
   onSelect,
@@ -18,8 +20,45 @@ export default function MediaRow({
   watched,
   onMarkWatched,
   onMarkUnwatched,
+  tvRowIndex,
+  shouldLoadImages = true,
+  registerRowTrack,
+  registerCard,
 }) {
   const strip = useRef(null);
+
+  if (isTvMode && typeof tvRowIndex === "number") {
+    return (
+      <section className="tv-row">
+        <h2 className="tv-row-title">{title}</h2>
+        <div className="tv-row-clip">
+          <div
+            className="tv-row-track"
+            ref={(el) => registerRowTrack && registerRowTrack(tvRowIndex, el)}
+          >
+            {items.map((item, colIdx) => {
+              const type = item.media_type === "tv" ? "tv" : "movie";
+              const key = `${type}_${item.id}_${colIdx}`;
+              return (
+                <MediaCard
+                  key={key}
+                  ref={(el) => registerCard && registerCard(tvRowIndex, colIdx, el)}
+                  item={item}
+                  tvRowMode
+                  shouldLoadImage={shouldLoadImages}
+                  rankNumber={ranked ? colIdx + 1 : null}
+                  onClick={() => onSelect(item)}
+                  progress={progressFor ? progressFor(item) : 0}
+                  watched={watched}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   const page = (dir) =>
     strip.current?.scrollBy({
       left: dir * strip.current.clientWidth * 0.85,
@@ -85,4 +124,6 @@ export default function MediaRow({
       </div>
     </section>
   );
-}
+});
+
+export default MediaRow;

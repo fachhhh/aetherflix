@@ -44,6 +44,10 @@ import {
 import { useGamepadNav } from "./utils/useGamepadNav";
 import { useTvRemoteNav } from "./utils/useTvRemoteNav";
 import { initTizenTV } from "./utils/tizen";
+import { isTvMode } from "./utils/tvMode";
+import { setGamepadFocus } from "./utils/gamepadSpatialNav";
+import { pushTvFocusLayer, popTvFocusLayer } from "./utils/useTvGridController";
+import "./styles/tv.css";
 
 // Lazy-loaded pages: each chunk is only downloaded when the user first visits
 const HomePage = lazy(() => import("./pages/HomePage"));
@@ -74,6 +78,63 @@ export default function App() {
   );
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [platform, setPlatform] = useState(null);
+  const [tvSidebarActive, setTvSidebarActive] = useState(false);
+  const [showTvExitModal, setShowTvExitModal] = useState(false);
+  const tvExitCancelRef = useRef(null);
+
+  // Apply .tv-mode class on document.body strictly when isTvMode === true
+  useEffect(() => {
+    if (!isTvMode) return;
+    document.body.classList.add("tv-mode");
+    return () => document.body.classList.remove("tv-mode");
+  }, []);
+
+  // Reset sidebar focus when leaving home page
+  useEffect(() => {
+    if (!isTvMode) return;
+    setTvSidebarActive(false);
+  }, [page]);
+
+  // Register Back layer for SearchModal & ShortcutsModal in TV Mode
+  useEffect(() => {
+    if (!isTvMode || !showSearch) return;
+    pushTvFocusLayer("tv-search-modal", () => setShowSearch(false));
+    return () => popTvFocusLayer("tv-search-modal");
+  }, [showSearch]);
+
+  useEffect(() => {
+    if (!isTvMode || !showShortcuts) return;
+    pushTvFocusLayer("tv-shortcuts-modal", () => setShowShortcuts(false));
+    return () => popTvFocusLayer("tv-shortcuts-modal");
+  }, [showShortcuts]);
+
+  // Register Back layer + auto-focus [Batal] on TV Exit confirmation dialog
+  useEffect(() => {
+    if (!isTvMode || !showTvExitModal) return;
+    pushTvFocusLayer("tv-exit-dialog", () => setShowTvExitModal(false));
+    const t = setTimeout(() => {
+      if (tvExitCancelRef.current) {
+        setGamepadFocus(tvExitCancelRef.current, { scroll: false });
+      }
+    }, 30);
+    return () => {
+      clearTimeout(t);
+      popTvFocusLayer("tv-exit-dialog");
+    };
+  }, [showTvExitModal]);
+
+  const handleConfirmTvExit = useCallback(() => {
+    setShowTvExitModal(false);
+    try {
+      if (
+        window.tizen &&
+        window.tizen.application &&
+        typeof window.tizen.application.getCurrentApplication === "function"
+      ) {
+        window.tizen.application.getCurrentApplication().exit();
+      }
+    } catch {}
+  }, []);
   const [authState, setAuthState] = useState({
     checked: false,
     authRequired: false,
@@ -856,7 +917,14 @@ export default function App() {
 
   // Universal Smart TV & D-Pad Remote Navigation
   useTvRemoteNav({
-    onBack: navigateBack,
+    onBack: () => {
+      if (isTvMode && pageRef.current !== "home") {
+        setPage("home");
+        setSelected(null);
+        return;
+      }
+      navigateBack();
+    },
     onOpenSearch: () => setShowSearch(true),
   });
 
@@ -1157,9 +1225,12 @@ export default function App() {
           canGoBack={navStack.length > 0}
           onBack={navigateBack}
           onShowShortcuts={() => setShowShortcuts(true)}
+          tvSidebarActive={tvSidebarActive}
+          onTvExitSidebar={() => setTvSidebarActive(false)}
+          onTvRequestExit={() => setShowTvExitModal(true)}
         />
 
-        <div className="main">
+        <div className={`main${isTvMode && page === "home" ? " tv-stage-locked" : ""}`}>
           {/* ── API key status banner ── */}
           {/* Suspense boundary: lazy page chunks are fetched on first visit */}
           {apiKeyStatus === "invalid_token" && (
@@ -1212,6 +1283,10 @@ export default function App() {
                 onMarkUnwatched={markUnwatched}
                 history={history}
                 apiKey={apiKey}
+                tvSidebarActive={tvSidebarActive}
+                onTvEnterSidebar={() => setTvSidebarActive(true)}
+                onTvExitSidebar={() => setTvSidebarActive(false)}
+                onTvRequestExit={() => setShowTvExitModal(true)}
               />
             )}
             {page === "movie" && selected && (
@@ -1597,6 +1672,38 @@ export default function App() {
         )}
         {showShortcuts && (
           <KeyboardShortcutsModal onClose={() => setShowShortcuts(false)} />
+        )}
+        {isTvMode && showTvExitModal && (
+          <div
+            className="tv-exit-overlay"
+            data-gamepad-scope="modal"
+            onClick={() => setShowTvExitModal(false)}
+          >
+            <div className="tv-exit-dialog" onClick={(e) => e.stopPropagation()}>
+              <div className="tv-exit-title">Keluar dari AetherFlix?</div>
+              <div className="tv-exit-desc">
+                Tekan Keluar untuk menutup aplikasi TV ini.
+              </div>
+              <div className="tv-exit-actions">
+                <button
+                  ref={tvExitCancelRef}
+                  type="button"
+                  data-gamepad-close="true"
+                  className="tv-exit-btn tv-exit-btn--cancel"
+                  onClick={() => setShowTvExitModal(false)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  className="tv-exit-btn tv-exit-btn--confirm"
+                  onClick={handleConfirmTvExit}
+                >
+                  Keluar
+                </button>
+              </div>
+            </div>
+          </div>
         )}
         {showAdmin && <AdminDashboard onClose={closeAdmin} />}
       </div>

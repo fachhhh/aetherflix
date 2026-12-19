@@ -12,6 +12,8 @@ const FOCUSABLE_SELECTOR = [
   "button:not(:disabled)",
   '[role="button"]:not([aria-disabled="true"])',
   ".card",
+  ".episode-card",
+  ".season-btn",
   ".sidebar-btn",
   '[tabindex]:not([tabindex="-1"])',
   'input:not([disabled]):not([tabindex="-1"])',
@@ -50,7 +52,9 @@ function isModalRoot(el) {
 }
 
 function getScopeRoot() {
-  const overlays = document.querySelectorAll('[class*="overlay"], [data-gamepad-scope="modal"]');
+  const overlays = document.querySelectorAll(
+    '[class*="overlay"], [data-gamepad-scope="modal"], .tv-exit-overlay',
+  );
   let topModal = null;
   for (let i = 0; i < overlays.length; i++) {
     if (isModalRoot(overlays[i])) topModal = overlays[i];

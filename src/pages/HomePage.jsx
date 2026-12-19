@@ -13,6 +13,8 @@ import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { isRestricted, getAgeLimitSetting } from "../utils/ageRating";
 import { storage } from "../utils/storage";
 import { loadHomeLayout, loadHomeViewMode } from "../utils/homeLayout";
+import { isTvMode } from "../utils/tvMode";
+import { useTvGridController } from "../utils/useTvGridController";
 
 /**
  * Extract up to `count` unique, recently watched items from the user's
@@ -52,6 +54,10 @@ export default function HomePage({
   onMarkUnwatched,
   history,
   apiKey,
+  tvSidebarActive,
+  onTvEnterSidebar,
+  onTvExitSidebar,
+  onTvRequestExit,
 }) {
   const { t } = useTranslation();
   const hero = trending[0];
@@ -235,12 +241,226 @@ export default function HomePage({
     [trendingTV],
   );
 
-  const progressFor = (item) =>
-    progress[
-      item.media_type === "movie"
-        ? `movie_${item.id}`
-        : `tv_${item.id}_s${item.season}e${item.episode}`
-    ] || 0;
+  const progressFor = useCallback(
+    (item) =>
+      progress[
+        item.media_type === "movie"
+          ? `movie_${item.id}`
+          : `tv_${item.id}_s${item.season}e${item.episode}`
+      ] || 0,
+    [progress],
+  );
+
+  // ── Samsung Tizen TV Mode: Ordered rows (Continue Watching ALWAYS first) ──
+  const tvRows = useMemo(() => {
+    if (!isTvMode) return [];
+    const list = [];
+    if (inProgress && inProgress.length > 0) {
+      list.push({
+        id: "continue",
+        title: t("home.rows.continue"),
+        items: inProgress,
+        ranked: false,
+      });
+    }
+    const orderWithoutContinue = rowOrder.filter((id) => id !== "continue");
+    for (const id of orderWithoutContinue) {
+      if (!rowVisible[id]) continue;
+      if (id === "recommended" && filteredRecommendedItems.length > 0) {
+        list.push({
+          id: "recommended",
+          title: t("home.rows.recommended"),
+          items: filteredRecommendedItems,
+          ranked: false,
+        });
+      } else if (id === "trendingMovies" && trendingMovieItems.length > 0) {
+        list.push({
+          id: "trendingMovies",
+          title: t("home.rows.top10Movies"),
+          items: trendingMovieItems,
+          ranked: true,
+        });
+      } else if (id === "trendingTV" && trendingTVItems.length > 0) {
+        list.push({
+          id: "trendingTV",
+          title: t("home.rows.trendingTV"),
+          items: trendingTVItems,
+          ranked: false,
+        });
+      } else if (id === "topRated" && topRatedItems.length > 0) {
+        list.push({
+          id: "topRated",
+          title: t("home.rows.topRated"),
+          items: topRatedItems,
+          ranked: false,
+        });
+      }
+    }
+    return list;
+  }, [
+    inProgress,
+    rowOrder,
+    rowVisible,
+    filteredRecommendedItems,
+    trendingMovieItems,
+    trendingTVItems,
+    topRatedItems,
+    t,
+  ]);
+
+  // ── TV Hero Backdrop: 300ms debounce + request ID guard (VRAM-safe w1280) ──
+  const [tvHeroItem, setTvHeroItem] = useState(null);
+  const [tvHeroBgUrl, setTvHeroBgUrl] = useState(null);
+  const heroDebounceRef = useRef(null);
+  const heroReqIdRef = useRef(0);
+
+  const handleTvFocusItem = useCallback((item) => {
+    if (!item) return;
+    if (heroDebounceRef.current) clearTimeout(heroDebounceRef.current);
+    heroDebounceRef.current = setTimeout(() => {
+      const reqId = ++heroReqIdRef.current;
+      setTvHeroItem(item);
+      const targetUrl = imgUrl(item.backdrop_path || item.poster_path, "w1280");
+      if (!targetUrl) {
+        setTvHeroBgUrl(null);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        if (reqId !== heroReqIdRef.current) return; // Stale request guard
+        setTvHeroBgUrl(targetUrl);
+      };
+      img.onerror = () => {
+        if (reqId !== heroReqIdRef.current) return;
+      };
+      img.src = targetUrl;
+    }, 300);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (heroDebounceRef.current) clearTimeout(heroDebounceRef.current);
+      heroReqIdRef.current++;
+    };
+  }, []);
+
+  // Seed initial TV hero when data first arrives
+  useEffect(() => {
+    if (!isTvMode || tvHeroItem || !hero) return;
+    setTvHeroItem(hero);
+    setTvHeroBgUrl(imgUrl(hero.backdrop_path || hero.poster_path, "w1280"));
+  }, [hero, tvHeroItem]);
+
+  const {
+    activeRow,
+    rowsTrackRef,
+    registerRowTrack,
+    registerCard,
+  } = useTvGridController({
+    enabled: isTvMode && !loading && !offline && tvRows.length > 0,
+    rows: tvRows,
+    onSelectItem: onSelect,
+    onFocusItem: handleTvFocusItem,
+    onEnterSidebar: onTvEnterSidebar,
+    onExitSidebar: onTvExitSidebar,
+    onRequestExit: onTvRequestExit,
+    sidebarActive: Boolean(tvSidebarActive),
+  });
+
+  // ── Samsung Tizen TV 10-Foot Stage Render ──────────────────────────────────
+  if (isTvMode) {
+    const activeHero = tvHeroItem || hero;
+    const activeYear = (activeHero?.release_date || activeHero?.first_air_date || "").slice(0, 4);
+    const activeTypeLabel =
+      activeHero?.media_type === "tv" ? t("common.series") : t("common.movie");
+
+    return (
+      <div className="tv-home-stage">
+        {offline && (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              height: "100%",
+              color: "#e8ecf1",
+            }}
+          >
+            <div style={{ fontSize: 48, marginBottom: 14 }}>📡</div>
+            <div style={{ fontSize: 28, fontWeight: 700, marginBottom: 10 }}>
+              {t("home.offline.title")}
+            </div>
+            <button className="btn btn-primary" onClick={onRetry}>
+              {t("home.offline.retry")}
+            </button>
+          </div>
+        )}
+
+        {!offline && loading && (
+          <div className="loader">
+            <div className="spinner" />
+          </div>
+        )}
+
+        {!offline && !loading && activeHero && (
+          <section className="tv-hero-stage">
+            {tvHeroBgUrl && (
+              <img
+                className="tv-hero-img"
+                src={tvHeroBgUrl}
+                decoding="async"
+                alt=""
+              />
+            )}
+            <div className="tv-hero-scrim" />
+            <div className="tv-hero-scrim-bottom" />
+            <div className="tv-hero-brand">
+              <AetherFlixWordmark />
+            </div>
+            <div className="tv-hero-content">
+              <h1 className="tv-hero-title">{activeHero.title || activeHero.name}</h1>
+              <div className="tv-hero-meta">
+                {activeHero.vote_average > 0 && (
+                  <span className="tv-hero-rating">
+                    ★ {Number(activeHero.vote_average).toFixed(1)}
+                  </span>
+                )}
+                {activeYear && <span>{activeYear}</span>}
+                <span>{activeTypeLabel}</span>
+              </div>
+              {activeHero.overview && (
+                <p className="tv-hero-overview">{activeHero.overview}</p>
+              )}
+            </div>
+          </section>
+        )}
+
+        {!offline && !loading && tvRows.length > 0 && (
+          <div className="tv-rows-viewport">
+            <div className="tv-rows-track" ref={rowsTrackRef}>
+              {tvRows.map((row, rowIndex) => (
+                <MediaRow
+                  key={row.id}
+                  title={row.title}
+                  items={row.items}
+                  ranked={row.ranked}
+                  tvRowIndex={rowIndex}
+                  shouldLoadImages={Math.abs(rowIndex - activeRow) <= 2}
+                  registerRowTrack={registerRowTrack}
+                  registerCard={registerCard}
+                  onSelect={onSelect}
+                  progressFor={row.id === "continue" ? progressFor : undefined}
+                  watched={watched}
+                  ratingsMap={enrichedRatingsMap}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const rowProps = {
     imdbRatingFor,

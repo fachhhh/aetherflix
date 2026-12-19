@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { imgUrl } from "../utils/api";
 import { useSeasonalEvent } from "../components/seasonalEvents.jsx";
+import { isTvMode } from "../utils/tvMode";
 import {
   AetherFlixLogo,
   HomeIcon,
@@ -26,7 +27,85 @@ export default function Sidebar({
   canGoBack,
   onBack,
   onShowShortcuts,
+  tvSidebarActive,
+  onTvExitSidebar,
+  onTvRequestExit,
 }) {
+  const tvNavRefs = useRef([]);
+  const tvFocusIdxRef = useRef(1); // Default to Home button
+
+  // Imperative TV Sidebar vertical navigation (zero layout queries, zero re-renders)
+  useEffect(() => {
+    if (!isTvMode || !tvSidebarActive) {
+      tvNavRefs.current.forEach((el) => el && el.classList.remove("tv-focused"));
+      return;
+    }
+
+    const items = tvNavRefs.current.filter(Boolean);
+    if (!items.length) return;
+
+    const activeIdx = items.findIndex((el) => el.classList.contains("tv-selected"));
+    tvFocusIdxRef.current = activeIdx >= 0 ? activeIdx : 0;
+
+    const paintFocus = (idx) => {
+      items.forEach((el, i) => {
+        if (i === idx) el.classList.add("tv-focused");
+        else el.classList.remove("tv-focused");
+      });
+    };
+    paintFocus(tvFocusIdxRef.current);
+
+    function onKeyDown(e) {
+      const modalOpen = document.querySelector(
+        '[data-gamepad-scope="modal"], .modal-overlay, .tv-exit-overlay',
+      );
+      if (modalOpen) return;
+
+      const k = e.key;
+      const kc = e.keyCode;
+
+      if (k === "ArrowUp" || k === "Up" || kc === 38) {
+        e.preventDefault();
+        e.stopPropagation();
+        tvFocusIdxRef.current = Math.max(0, tvFocusIdxRef.current - 1);
+        paintFocus(tvFocusIdxRef.current);
+      } else if (k === "ArrowDown" || k === "Down" || kc === 40) {
+        e.preventDefault();
+        e.stopPropagation();
+        tvFocusIdxRef.current = Math.min(items.length - 1, tvFocusIdxRef.current + 1);
+        paintFocus(tvFocusIdxRef.current);
+      } else if (k === "ArrowRight" || k === "Right" || kc === 39) {
+        e.preventDefault();
+        e.stopPropagation();
+        onTvExitSidebar?.();
+      } else if (k === "Enter" || k === "Select" || kc === 13) {
+        e.preventDefault();
+        e.stopPropagation();
+        const target = items[tvFocusIdxRef.current];
+        if (target) target.click();
+        onTvExitSidebar?.();
+      } else if (
+        k === "Escape" ||
+        k === "Back" ||
+        k === "BrowserBack" ||
+        k === "XF86Back" ||
+        k === "Backspace" ||
+        kc === 10009 ||
+        kc === 27 ||
+        kc === 8
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        onTvRequestExit?.();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      items.forEach((el) => el.classList.remove("tv-focused"));
+    };
+  }, [tvSidebarActive, onTvExitSidebar, onTvRequestExit]);
   const [dragOver, setDragOver] = useState(null);
   const dragItem = useRef(null);
   const dragNode = useRef(null);
@@ -121,35 +200,41 @@ export default function Sidebar({
               )}
 
               <SideBtn
+                btnRef={(el) => { tvNavRefs.current[0] = el; }}
                 onClick={onSearch}
                 icon={<SearchIcon />}
                 label="Search  (⌘F)"
               />
               <SideBtn
+                btnRef={(el) => { tvNavRefs.current[1] = el; }}
                 active={page === "home"}
                 onClick={() => onNavigate("home")}
                 icon={<HomeIcon />}
                 label="Home"
               />
               <SideBtn
+                btnRef={(el) => { tvNavRefs.current[2] = el; }}
                 active={page === "genres"}
                 onClick={() => onNavigate("genres")}
                 icon={<TagIcon />}
                 label="Genres"
               />
               <SideBtn
+                btnRef={(el) => { tvNavRefs.current[3] = el; }}
                 active={page === "history"}
                 onClick={() => onNavigate("history")}
                 icon={<HistoryIcon />}
                 label="Library & History"
               />
-              <SideBtn
-                active={page === "downloads"}
-                onClick={() => onNavigate("downloads")}
-                icon={<DownloadsQueueIcon />}
-                label="Downloads"
-                badge={activeDownloads > 0 ? activeDownloads : null}
-              />
+              {!isTvMode && (
+                <SideBtn
+                  active={page === "downloads"}
+                  onClick={() => onNavigate("downloads")}
+                  icon={<DownloadsQueueIcon />}
+                  label="Downloads"
+                  badge={activeDownloads > 0 ? activeDownloads : null}
+                />
+              )}
 
               <div className="sidebar-sep" />
 
@@ -202,6 +287,7 @@ export default function Sidebar({
               </div>
 
             <SideBtn
+              btnRef={(el) => { tvNavRefs.current[4] = el; }}
               active={page === "settings"}
               onClick={() => onNavigate("settings")}
               icon={<SettingsIcon />}
@@ -406,10 +492,11 @@ export default function Sidebar({
   );
 }
 
-function SideBtn({ active, onClick, icon, label, badge }) {
+function SideBtn({ active, onClick, icon, label, badge, btnRef }) {
   return (
     <button
-      className={`sidebar-btn ${active ? "active" : ""}`}
+      ref={btnRef}
+      className={`sidebar-btn ${active ? "active" : ""} ${isTvMode && active ? "tv-selected" : ""}`}
       onClick={onClick}
       style={{ position: "relative" }}
       aria-label={label}

@@ -7,6 +7,7 @@ import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { useImdbRatings, getImdbRatingForItem } from "../utils/useImdbRatings";
 import { isRestricted } from "../utils/ageRating";
 import { storage, STORAGE_KEYS } from "../utils/storage";
+import { isTvMode } from "../utils/tvMode";
 
 export default function LibraryPage({
   history,
@@ -21,7 +22,7 @@ export default function LibraryPage({
 }) {
   const { t, i18n } = useTranslation();
   const allItems = useMemo(
-    () => [...inProgress, ...saved],
+    () => (isTvMode ? [] : [...inProgress, ...saved]),
     [inProgress, saved],
   );
   const { ratingsMap, ageLimitSetting } = useRatings(allItems);

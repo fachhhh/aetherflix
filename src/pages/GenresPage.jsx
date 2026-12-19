@@ -5,6 +5,7 @@ import { tmdbFetch } from "../utils/api";
 import { EyeIcon } from "../components/Icons";
 import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { isRestricted } from "../utils/ageRating";
+import { isTvMode } from "../utils/tvMode";
 
 // "Classics" isn't a real TMDB genre — it's a synthetic category built from
 // an older release-date cutoff plus rating/vote thresholds, so it cuts
@@ -258,7 +259,7 @@ export default function GenresPage({
             {TYPE_FILTERS.map((f) => (
               <button
                 key={f.id}
-                className={`type-toggle-btn${typeFilter === f.id ? " type-toggle-btn--active" : ""}`}
+                className={`type-toggle-btn${typeFilter === f.id ? (isTvMode ? " type-toggle-btn--active tv-selected" : " type-toggle-btn--active") : ""}`}
                 onClick={() => setTypeFilter(f.id)}
               >
                 {t(`genres.type.${f.id}`)}
@@ -270,7 +271,7 @@ export default function GenresPage({
             {SORT_OPTIONS.map((s) => (
               <button
                 key={s.id}
-                className={`type-toggle-btn${sortBy === s.id ? " type-toggle-btn--active" : ""}`}
+                className={`type-toggle-btn${sortBy === s.id ? (isTvMode ? " type-toggle-btn--active tv-selected" : " type-toggle-btn--active") : ""}`}
                 onClick={() => setSortBy(s.id)}
               >
                 {t(`genres.sort.${s.id}`)}
@@ -285,7 +286,7 @@ export default function GenresPage({
             return (
               <button
                 key={g.label}
-                className={`genre-chip${selectedGenre.label === g.label ? " genre-chip--active" : ""}`}
+                className={`genre-chip${selectedGenre.label === g.label ? (isTvMode ? " genre-chip--active tv-selected" : " genre-chip--active") : ""}`}
                 disabled={!supported}
                 onClick={() => setSelectedGenre(g)}
               >

@@ -81,6 +81,9 @@ import { useSourceId } from "../utils/useSourceId";
 import { useExtraRatings } from "../utils/useExtraRatings";
 import { ExtraRatingChips } from "../components/ExtraRatings";
 import { useAudioLangPreference } from "../utils/useAudioLangPreference";
+import { isTvMode } from "../utils/tvMode";
+import { setGamepadFocus } from "../utils/gamepadSpatialNav";
+import { pushTvFocusLayer, popTvFocusLayer } from "../utils/useTvGridController";
 import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
 import { useTranslation } from "react-i18next";
@@ -135,6 +138,46 @@ export default function MoviePage({
   const sourceRef = useRef(null);
   const playerWrapRef = useRef(null);
   const webviewRef = useRef(null);
+  const playBtnRef = useRef(null);
+
+  // In TV Mode: auto-focus primary Play button on detail open + register Back layer
+  useEffect(() => {
+    if (!isTvMode) return;
+    pushTvFocusLayer("tv-movie-detail", () => {
+      onBack?.();
+    });
+    const t = setTimeout(() => {
+      if (playBtnRef.current && !playing) {
+        setGamepadFocus(playBtnRef.current, { scroll: false });
+      }
+    }, 80);
+    return () => {
+      clearTimeout(t);
+      popTvFocusLayer("tv-movie-detail");
+    };
+  }, [item.id, onBack, playing]);
+
+  const handleTvClosePlayer = useCallback(() => {
+    setPlaying(false);
+    setTimeout(() => {
+      if (playBtnRef.current) {
+        setGamepadFocus(playBtnRef.current, { scroll: false });
+      }
+    }, 60);
+  }, []);
+
+  const handleTvCycleSource = useCallback(() => {
+    const idx = PLAYER_SOURCES.findIndex((s) => s.id === playerSource);
+    const next = PLAYER_SOURCES[(idx + 1) % PLAYER_SOURCES.length];
+    if (next) setPlayerSource(next.id);
+  }, [playerSource]);
+
+  const handleTvToggleSub = useCallback(() => {
+    const cur = storage.get(STORAGE_KEYS.SUBTITLE_LANG) || "id";
+    const next = cur === "id" ? "en" : "id";
+    storage.set(STORAGE_KEYS.SUBTITLE_LANG, next);
+    window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
+  }, []);
   // Always-current refs for interval callbacks, avoids stale closures without restarting the interval
   const saveProgressRef = useRef(saveProgress);
   saveProgressRef.current = saveProgress;
@@ -1005,7 +1048,11 @@ export default function MoviePage({
                   {t("movie.restricted")}
                 </button>
               ) : (
-                <button className="btn btn-primary" onClick={handlePlay}>
+                <button
+                  ref={playBtnRef}
+                  className="btn btn-primary"
+                  onClick={handlePlay}
+                >
                   <PlayIcon /> {playing ? t("movie.restart") : t("movie.play")}
                 </button>
               )}
@@ -1077,7 +1124,7 @@ export default function MoviePage({
       {playing && !restricted && !isUnreleased && (
         <div className="section">
           <div
-            className={`player-wrap${playerFullscreen ? " player-wrap--fullscreen" : ""}`}
+            className={`player-wrap${playerFullscreen ? " player-wrap--fullscreen" : ""}${isTvMode ? " tv-player-fullscreen" : ""}`}
             ref={playerWrapRef}
           >
             {/* Universal source-loading overlay, shown instantly on every source/item switch */}
@@ -1223,6 +1270,20 @@ export default function MoviePage({
                 <PlayerFrame
                   ref={webviewRef}
                   src={rawSrc}
+                  tvControls={
+                    isTvMode
+                      ? {
+                          title,
+                          sourceLabel:
+                            PLAYER_SOURCES.find((s) => s.id === playerSource)
+                              ?.label || playerSource,
+                          subtitleLang: playerSubLang || "id",
+                          onClose: handleTvClosePlayer,
+                          onCycleSource: handleTvCycleSource,
+                          onToggleSubtitle: handleTvToggleSub,
+                        }
+                      : undefined
+                  }
                   // A fresh guest per UA mode: loadURL's userAgent override sticks
                   // to the WebContents, so it can't be unset on a reused webview.
                   key={sourceUsesCleanUa(playerSource) ? "ua-clean" : "ua-default"}

@@ -92,6 +92,9 @@ import { useSourceId } from "../utils/useSourceId";
 import { useExtraRatings } from "../utils/useExtraRatings";
 import { ExtraRatingChips, TvmazeSchedule } from "../components/ExtraRatings";
 import { useAudioLangPreference } from "../utils/useAudioLangPreference";
+import { isTvMode } from "../utils/tvMode";
+import { setGamepadFocus } from "../utils/gamepadSpatialNav";
+import { pushTvFocusLayer, popTvFocusLayer } from "../utils/useTvGridController";
 import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
 
@@ -447,6 +450,31 @@ export default function TVPage({
   );
   const [selectedEp, setSelectedEp] = useState(null);
   const [playing, setPlaying] = useState(false);
+  const [tvPreviewEp, setTvPreviewEp] = useState(null);
+  const tvPreviewTimerRef = useRef(null);
+  const lastPlayedEpNumRef = useRef(null);
+
+  const handleTvPreviewEpisode = useCallback((ep) => {
+    if (!isTvMode || !ep) return;
+    if (tvPreviewTimerRef.current) clearTimeout(tvPreviewTimerRef.current);
+    tvPreviewTimerRef.current = setTimeout(() => {
+      setTvPreviewEp(ep);
+    }, 160);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (tvPreviewTimerRef.current) clearTimeout(tvPreviewTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTvMode) return;
+    pushTvFocusLayer("tv-series-detail", () => {
+      onBack?.();
+    });
+    return () => popTvFocusLayer("tv-series-detail");
+  }, [item.id, onBack]);
   const [loading, setLoading] = useState(true);
   const [loadingSeason, setLoadingSeason] = useState(false);
   const [showDownload, setShowDownload] = useState(false);
@@ -1744,6 +1772,7 @@ export default function TVPage({
       setResolvingUrl(false);
       setResolveError(null);
       setSelectedEp(ep);
+      lastPlayedEpNumRef.current = ep.episode_number;
       setPlaying(true);
       onHistory({
         ...d,
@@ -1849,6 +1878,49 @@ export default function TVPage({
   const mediaName = selectedEp
     ? `${title}${effectiveYear ? ` (${effectiveYear})` : ""} S${String(selectedSeason).padStart(2, "0")} E${String(selectedEp.episode_number).padStart(2, "0")}`
     : title;
+
+  const handleTvClosePlayer = useCallback(() => {
+    setPlaying(false);
+    const epNum = lastPlayedEpNumRef.current;
+    setTimeout(() => {
+      const card =
+        (epNum != null &&
+          document.querySelector(`.episode-card[data-ep-num="${epNum}"]`)) ||
+        document.querySelector(".episode-card");
+      if (card) setGamepadFocus(card, { scroll: true });
+    }, 70);
+  }, []);
+
+  const handleTvCycleSource = useCallback(() => {
+    const avail = PLAYER_SOURCES.filter((s) => !s.movieOnly);
+    const idx = avail.findIndex((s) => s.id === playerSource);
+    const next = avail[(idx + 1) % avail.length];
+    if (next) setPlayerSource(next.id);
+  }, [playerSource]);
+
+  const handleTvToggleSub = useCallback(() => {
+    const cur = storage.get(STORAGE_KEYS.SUBTITLE_LANG) || "id";
+    const next = cur === "id" ? "en" : "id";
+    storage.set(STORAGE_KEYS.SUBTITLE_LANG, next);
+    window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
+  }, []);
+
+  // Auto-seed TV episode preview & initial episode focus when season loads
+  useEffect(() => {
+    if (!isTvMode || loading || loadingSeason || playing) return;
+    if (currentSeasonEpisodes && currentSeasonEpisodes.length > 0) {
+      setTvPreviewEp((prev) => prev || currentSeasonEpisodes[0]);
+      const t = setTimeout(() => {
+        const targetEp = lastPlayedEpNumRef.current;
+        const el =
+          (targetEp != null &&
+            document.querySelector(`.episode-card[data-ep-num="${targetEp}"]`)) ||
+          document.querySelector(".episode-card");
+        if (el) setGamepadFocus(el, { scroll: false });
+      }, 90);
+      return () => clearTimeout(t);
+    }
+  }, [loading, loadingSeason, selectedSeason, playing, currentSeasonEpisodes?.length]);
 
   const currentEpWatched = currentProgressKey
     ? !!watched?.[currentProgressKey]
@@ -2020,7 +2092,7 @@ export default function TVPage({
                 )}
               </div>
               <div
-                className={`player-wrap${playerFullscreen ? " player-wrap--fullscreen" : ""}`}
+                className={`player-wrap${playerFullscreen ? " player-wrap--fullscreen" : ""}${isTvMode ? " tv-player-fullscreen" : ""}`}
                 ref={playerWrapRef}
               >
                 {/* Universal source-loading overlay, shown instantly on every source/episode switch */}
@@ -2346,6 +2418,20 @@ export default function TVPage({
                     <PlayerFrame
                       ref={webviewRef}
                       src={rawSrc}
+                      tvControls={
+                        isTvMode
+                          ? {
+                              title: `${title} · S${selectedSeason} E${selectedEp?.episode_number || 1}${selectedEp?.name ? ` — ${selectedEp.name}` : ""}`,
+                              sourceLabel:
+                                PLAYER_SOURCES.find((s) => s.id === playerSource)
+                                  ?.label || playerSource,
+                              subtitleLang: playerSubLang || "id",
+                              onClose: handleTvClosePlayer,
+                              onCycleSource: handleTvCycleSource,
+                              onToggleSubtitle: handleTvToggleSub,
+                            }
+                          : undefined
+                      }
                       // A fresh guest per UA mode: loadURL's userAgent override sticks
                       // to the WebContents, so it can't be unset on a reused webview.
                       key={sourceUsesCleanUa(playerSource) ? "ua-clean" : "ua-default"}
@@ -2713,7 +2799,7 @@ export default function TVPage({
                   return (
                     <button
                       key={s.season_number}
-                      className={`season-btn ${selectedSeason === s.season_number ? "active" : ""} ${sw === "all" ? "season-watched" : sw.startsWith("some") ? "season-partial" : ""}`}
+                      className={`season-btn ${selectedSeason === s.season_number ? (isTvMode ? "active tv-selected" : "active") : ""} ${sw === "all" ? "season-watched" : sw.startsWith("some") ? "season-partial" : ""}`}
                       onClick={() => setSelectedSeason(s.season_number)}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -2766,6 +2852,24 @@ export default function TVPage({
                 <div className="spinner" />
               </div>
             )}
+            {isTvMode && !loadingSeason && tvPreviewEp && (
+              <div className="tv-ep-preview">
+                <div className="tv-ep-preview-head">
+                  <span className="tv-ep-preview-badge">
+                    S{selectedSeason} · E{tvPreviewEp.episode_number}
+                  </span>
+                  <span>{tvPreviewEp.name || `Episode ${tvPreviewEp.episode_number}`}</span>
+                  {tvPreviewEp.runtime ? (
+                    <span className="tv-ep-preview-dur">
+                      {tvPreviewEp.runtime} min
+                    </span>
+                  ) : null}
+                </div>
+                {tvPreviewEp.overview && (
+                  <p className="tv-ep-preview-overview">{tvPreviewEp.overview}</p>
+                )}
+              </div>
+            )}
             {!loadingSeason &&
               (seasonData?.episodes || episodeGroupCurrentEpisodes?.length) && (
                 <div className="episodes-grid">
@@ -2784,6 +2888,7 @@ export default function TVPage({
                         downloadsByEpisodeKey={downloadsByEpisodeKey}
                         restricted={restricted}
                         onPlay={playEpisode}
+                        onTvFocus={handleTvPreviewEpisode}
                         onContextMenu={setEpMenu}
                         onGoToDownloads={onGoToDownloads}
                       />
@@ -2891,6 +2996,7 @@ const EpisodeCard = memo(function EpisodeCard({
   downloadsByEpisodeKey,
   restricted,
   onPlay,
+  onTvFocus,
   onContextMenu,
   onGoToDownloads,
 }) {
@@ -2904,8 +3010,19 @@ const EpisodeCard = memo(function EpisodeCard({
 
   return (
     <div
+      tabIndex={0}
+      role="button"
+      data-ep-num={ep.episode_number}
       className={`episode-card ${isPlaying ? "playing" : ""} ${epWatched ? "ep-watched" : ""} ${restricted ? "episode-card--restricted" : ""} ${epUnreleased ? "episode-card--unreleased" : ""}`}
       onClick={() => (restricted || epUnreleased ? null : onPlay(ep))}
+      onFocus={() => onTvFocus && onTvFocus(ep)}
+      onMouseEnter={() => onTvFocus && onTvFocus(ep)}
+      onKeyDown={(e) => {
+        if ((e.key === "Enter" || e.key === "Select" || e.keyCode === 13) && !restricted && !epUnreleased) {
+          e.preventDefault();
+          onPlay(ep);
+        }
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();

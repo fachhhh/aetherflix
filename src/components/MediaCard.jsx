@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef, useCallback, memo } from "react";
+import { useState, useEffect, useRef, useCallback, memo, forwardRef } from "react";
 import { useTranslation } from "react-i18next";
 import { imgUrl, isAnimeContent } from "../utils/api";
+import { isTvMode } from "../utils/tvMode";
 import {
   PlayIcon,
   FilmIcon,
@@ -11,7 +12,7 @@ import {
   StarIcon,
 } from "./Icons";
 
-const MediaCard = memo(function MediaCard({
+const MediaCard = memo(forwardRef(function MediaCard({
   item,
   onClick,
   progress,
@@ -24,7 +25,10 @@ const MediaCard = memo(function MediaCard({
   onPreview,
   overview,
   imdbRating,
-}) {
+  tvRowMode,
+  shouldLoadImage = true,
+  rankNumber = null,
+}, ref) {
   const { t } = useTranslation();
   const title = item.title || item.name;
   const year = (item.release_date || item.first_air_date || "").slice(0, 4);
@@ -85,9 +89,55 @@ const MediaCard = memo(function MediaCard({
     setMenu(null);
   };
 
+  // ── Samsung Tizen 10-Foot TV Card (VRAM-safe w342, fixed geometry, zero flex gap) ──
+  if (isTvMode && tvRowMode) {
+    const tvPosterSrc = shouldLoadImage
+      ? imgUrl(item.poster_path || item.backdrop_path, "w342")
+      : null;
+    const tvSub =
+      isTV && item.season != null && item.episode != null
+        ? `S${item.season} E${item.episode}`
+        : `${year}${year ? " · " : ""}${isTV ? t("common.series") : t("common.movie")}`;
+
+    return (
+      <div
+        ref={ref}
+        className="tv-card"
+        onClick={onClick}
+        role="button"
+        aria-label={`${title} (${isTV ? "Series" : "Movie"})`}
+      >
+        <div className="tv-card-poster">
+          {tvPosterSrc ? (
+            <img src={tvPosterSrc} alt={title} decoding="async" />
+          ) : (
+            <div className="tv-card-placeholder" />
+          )}
+          {rankNumber != null && (
+            <span className="tv-card-rank">#{rankNumber}</span>
+          )}
+          {!isUnreleased && progress > 0 && !isWatched && (
+            <div className="tv-card-progress">
+              <div
+                className="tv-card-progress-fill"
+                style={{ width: `${Math.min(progress, 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
+        <div className="tv-card-info">
+          <div className="tv-card-title">{title}</div>
+          <div className="tv-card-meta">{tvSub}</div>
+        </div>
+      </div>
+    );
+  }
+
+  // Standard Web / Mobile / Philips TV card (100% preserved)
   return (
     <>
       <div
+        ref={ref}
         className={`card${variant === "landscape" ? " card--landscape" : ""}${isWatched ? " ep-watched" : ""}${isUnreleased ? " card--unreleased" : ""}`}
         onClick={onClick}
         onMouseEnter={onPreview && (() => onPreview(item))}
@@ -106,7 +156,7 @@ const MediaCard = memo(function MediaCard({
         <div className="card-poster">
           {variant === "landscape" && item.backdrop_path ? (
             <img
-              src={imgUrl(item.backdrop_path, "w500")}
+              src={imgUrl(item.backdrop_path, isTvMode ? "w342" : "w500")}
               alt={title}
               loading="lazy"
               decoding="async"
@@ -214,5 +264,5 @@ const MediaCard = memo(function MediaCard({
       )}
     </>
   );
-});
+}));
 export default MediaCard;

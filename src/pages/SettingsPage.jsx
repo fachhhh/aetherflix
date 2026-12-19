@@ -22,6 +22,7 @@ import {
   DEFAULT_CUSTOM_VARS,
 } from "../utils/appearance";
 import { SUBTITLE_LANGUAGES } from "../utils/subtitles";
+import { isTvMode } from "../utils/tvMode";
 import { DEFAULT_INVIDIOUS_BASE } from "../components/TrailerModal";
 import { RATING_COUNTRIES } from "../utils/ageRating";
 import { WarningIcon } from "../components/Icons";
@@ -4674,87 +4675,91 @@ export default function SettingsPage({
           <SubtitleSettingsSection />
         </div>
 
-        {/* ══════════════════════════════════════════════════════════════════ */}
-        {/* GROUP: DOWNLOADS                                                   */}
-        {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secDownloads} style={{ scrollMarginTop: 80 }}>
-          <SectionGroupHeader
-            title={t("settings.groups.downloads.title")}
-            subtitle={t("settings.groups.downloads.subtitle")}
-          />
+        {/* GROUP: DOWNLOADS (desktop-only — hidden in Samsung TV mode) */}
+        {!isTvMode && (
+          <div ref={secDownloads} style={{ scrollMarginTop: 80 }}>
+            <SectionGroupHeader
+              title={t("settings.groups.downloads.title")}
+              subtitle={t("settings.groups.downloads.subtitle")}
+            />
 
-          <div style={{ marginBottom: 40 }}>
-            <div className="settings-section-title">
-              {t("settings.downloads.folderTitle")}
-            </div>
-            <div
-              style={{
-                fontSize: 13,
-                color: "var(--text3)",
-                marginBottom: 16,
-                lineHeight: 1.6,
-              }}
-            >
-              {t("settings.downloads.folderDesc")}
-            </div>
-            <div
-              style={{
-                display: "flex",
-                gap: 12,
-                alignItems: "center",
-                flexWrap: "wrap",
-              }}
-            >
-              <input
-                className="apikey-input"
-                style={{ flex: 1, minWidth: 260, marginBottom: 0 }}
-                placeholder="/home/you/Movies"
-                value={downloadPath}
-                onChange={(e) => setDownloadPath(e.target.value)}
-              />
-              {isElectron && (
-                <button className="btn btn-secondary" onClick={pickFolder}>
-                  {t("settings.downloads.browse")}
+            <div style={{ marginBottom: 40 }}>
+              <div className="settings-section-title">
+                {t("settings.downloads.folderTitle")}
+              </div>
+              <div
+                style={{
+                  fontSize: 13,
+                  color: "var(--text3)",
+                  marginBottom: 16,
+                  lineHeight: 1.6,
+                }}
+              >
+                {t("settings.downloads.folderDesc")}
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  gap: 12,
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <input
+                  className="apikey-input"
+                  style={{ flex: 1, minWidth: 260, marginBottom: 0 }}
+                  placeholder="/home/you/Movies"
+                  value={downloadPath}
+                  onChange={(e) => setDownloadPath(e.target.value)}
+                />
+                {isElectron && (
+                  <button className="btn btn-secondary" onClick={pickFolder}>
+                    {t("settings.downloads.browse")}
+                  </button>
+                )}
+                <button className="btn btn-primary" onClick={handleSavePath}>
+                  {t("settings.common.save")}
                 </button>
+              </div>
+              {saved && (
+                <div style={{ marginTop: 10, fontSize: 13, color: "#4caf50" }}>
+                  {t("settings.common.savedCheck")}
+                </div>
               )}
-              <button className="btn btn-primary" onClick={handleSavePath}>
-                {t("settings.common.save")}
-              </button>
+              {!downloadPath && (
+                <div style={{ marginTop: 10, fontSize: 13, color: "var(--red)" }}>
+                  {t("settings.downloads.noFolder")}
+                </div>
+              )}
             </div>
-            {saved && (
-              <div style={{ marginTop: 10, fontSize: 13, color: "#4caf50" }}>
-                {t("settings.common.savedCheck")}
-              </div>
-            )}
-            {!downloadPath && (
-              <div style={{ marginTop: 10, fontSize: 13, color: "var(--red)" }}>
-                {t("settings.downloads.noFolder")}
-              </div>
-            )}
           </div>
-        </div>
+        )}
 
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: NOTIFICATIONS                                               */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secNotifications} style={{ scrollMarginTop: 80 }}>
-          <SectionGroupHeader
-            title={t("settings.groups.notifications.title")}
-            subtitle={t("settings.groups.notifications.subtitle")}
-          />
-          <NotificationsSection />
-        </div>
+        {!isTvMode && (
+          <div ref={secNotifications} style={{ scrollMarginTop: 80 }}>
+            <SectionGroupHeader
+              title={t("settings.groups.notifications.title")}
+              subtitle={t("settings.groups.notifications.subtitle")}
+            />
+            <NotificationsSection />
+          </div>
+        )}
 
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: DISCORD RICH PRESENCE                                       */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secDiscordRpc} style={{ scrollMarginTop: 80 }}>
-          <SectionGroupHeader
-            title={t("settings.groups.discordRpc.title")}
-            subtitle={t("settings.groups.discordRpc.subtitle")}
-          />
-          <DiscordRpcSection />
-        </div>
+        {!isTvMode && (
+          <div ref={secDiscordRpc} style={{ scrollMarginTop: 80 }}>
+            <SectionGroupHeader
+              title={t("settings.groups.discordRpc.title")}
+              subtitle={t("settings.groups.discordRpc.subtitle")}
+            />
+            <DiscordRpcSection />
+          </div>
+        )}
 
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: INTERFACE                                                   */}
