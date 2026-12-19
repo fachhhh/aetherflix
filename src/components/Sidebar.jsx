@@ -26,6 +26,7 @@ export default function Sidebar({
   canGoBack,
   onBack,
   onShowShortcuts,
+  onOpenAdmin,
 }) {
   const [dragOver, setDragOver] = useState(null);
   const dragItem = useRef(null);
@@ -239,6 +240,13 @@ export default function Sidebar({
           )}
 
           <div className="sidebar-bottom">
+            {onOpenAdmin && (
+              <SideBtn
+                onClick={onOpenAdmin}
+                icon={<span style={{ fontSize: 16, lineHeight: 1 }}>🛡</span>}
+                label="Admin Dashboard"
+              />
+            )}
             <SideBtn
               onClick={onShowShortcuts}
               icon={<HelpIcon />}

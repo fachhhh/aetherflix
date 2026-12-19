@@ -32,8 +32,15 @@ import {
 import Sidebar from "./components/Sidebar";
 import SearchModal from "./components/SearchModal";
 import SetupScreen from "./components/SetupScreen";
+import AuthGateModal from "./components/AuthGateModal";
+import AdminDashboard from "./components/AdminDashboard";
 import CloseConfirmModal from "./components/CloseConfirmModal";
 import UpdateModal from "./components/UpdateModal";
+import {
+  getServerBaseUrl,
+  getAuthHeaders,
+  sendNodeHeartbeat,
+} from "./utils/webAdapter";
 import { useGamepadNav } from "./utils/useGamepadNav";
 import { useTvRemoteNav } from "./utils/useTvRemoteNav";
 import { initTizenTV } from "./utils/tizen";
@@ -67,6 +74,69 @@ export default function App() {
   );
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [platform, setPlatform] = useState(null);
+  const [authState, setAuthState] = useState({
+    checked: false,
+    authRequired: false,
+    authenticated: true,
+    revoked: false,
+  });
+  const [showAdmin, setShowAdmin] = useState(
+    () => typeof window !== "undefined" && window.location.hash === "#admin",
+  );
+
+  // Check family TOTP auth status on startup & when server URL changes
+  const checkAuthStatus = useCallback(async () => {
+    // Real Electron desktop app bypasses web TOTP gate
+    if (window.electron && !window.electron._isWebPolyfill) {
+      setAuthState({ checked: true, authRequired: false, authenticated: true, revoked: false });
+      return;
+    }
+    try {
+      const res = await fetch(`${getServerBaseUrl()}/api/auth/status`, {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAuthState({
+          checked: true,
+          authRequired: Boolean(data.authRequired),
+          authenticated: Boolean(data.authenticated),
+          revoked: Boolean(data.revoked),
+        });
+        return;
+      }
+    } catch {}
+    setAuthState({ checked: true, authRequired: false, authenticated: true, revoked: false });
+  }, []);
+
+  useEffect(() => {
+    checkAuthStatus();
+    const onUrlChange = () => checkAuthStatus();
+    const onRevoked = () =>
+      setAuthState({ checked: true, authRequired: true, authenticated: false, revoked: true });
+    const onHash = () => {
+      if (window.location.hash === "#admin") setShowAdmin(true);
+    };
+    window.addEventListener("aetherflix:server-url-changed", onUrlChange);
+    window.addEventListener("aetherflix:session-revoked", onRevoked);
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      window.removeEventListener("aetherflix:server-url-changed", onUrlChange);
+      window.removeEventListener("aetherflix:session-revoked", onRevoked);
+      window.removeEventListener("hashchange", onHash);
+    };
+  }, [checkAuthStatus]);
+
+  // Periodic heartbeat to Upstash Redis for Admin Topology live status
+  useEffect(() => {
+    if (!authState.authRequired || !authState.authenticated) return;
+    const label = selected?.title || selected?.name ? `Watching: ${selected.title || selected.name}` : `Page: ${page}`;
+    sendNodeHeartbeat({ lastActivity: label });
+    const timer = setInterval(() => {
+      sendNodeHeartbeat({ lastActivity: label });
+    }, 120000);
+    return () => clearInterval(timer);
+  }, [authState.authRequired, authState.authenticated, page, selected]);
 
   // Navigation history stack for Ctrl+Z back navigation
   const [navStack, setNavStack] = useState([]);
@@ -1028,6 +1098,27 @@ export default function App() {
     [navigate],
   );
 
+  if (!authState.checked) return null; // wait for auth status check
+  if (authState.authRequired && !authState.authenticated) {
+    return (
+      <>
+        <AuthGateModal
+          revoked={authState.revoked}
+          onAuthenticated={() => {
+            setAuthState({
+              checked: true,
+              authRequired: true,
+              authenticated: true,
+              revoked: false,
+            });
+          }}
+          onOpenAdmin={() => setShowAdmin(true)}
+        />
+        {showAdmin && <AdminDashboard onClose={() => setShowAdmin(false)} />}
+      </>
+    );
+  }
+
   if (!apiKeyLoaded) return null; // wait for secure storage to resolve
   if (!apiKey && !skipped)
     return <SetupScreen onSave={saveApiKey} onSkip={() => setSkipped(true)} />;
@@ -1043,6 +1134,7 @@ export default function App() {
           onNavigate={navigate}
           onSearch={() => setShowSearch(true)}
           savedList={savedList}
+          onOpenAdmin={() => setShowAdmin(true)}
           activeDownloads={activeDownloadCount}
           onReorderSaved={handleReorderSaved}
           onRemoveSaved={toggleSave}
@@ -1489,6 +1581,16 @@ export default function App() {
         )}
         {showShortcuts && (
           <KeyboardShortcutsModal onClose={() => setShowShortcuts(false)} />
+        )}
+        {showAdmin && (
+          <AdminDashboard
+            onClose={() => {
+              setShowAdmin(false);
+              if (window.location.hash === "#admin") {
+                window.history.replaceState(null, "", window.location.pathname + window.location.search);
+              }
+            }}
+          />
         )}
       </div>
     </ErrorBoundary>

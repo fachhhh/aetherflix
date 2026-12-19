@@ -1,3 +1,61 @@
+const DEVICE_TOKEN_KEY = "aetherflix_device_token";
+
+export function getDeviceToken() {
+  if (typeof window === "undefined") return "";
+  try {
+    return localStorage.getItem(DEVICE_TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setDeviceToken(token) {
+  if (typeof window === "undefined") return;
+  try {
+    if (token) localStorage.setItem(DEVICE_TOKEN_KEY, token);
+    else localStorage.removeItem(DEVICE_TOKEN_KEY);
+  } catch {}
+  window.dispatchEvent(new CustomEvent("aetherflix:auth-changed"));
+}
+
+export function getAuthHeaders(extra = {}) {
+  const token = getDeviceToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+}
+
+export async function sendNodeHeartbeat({ lastActivity, errorMessage, clearError } = {}) {
+  const token = getDeviceToken();
+  if (!token) return { ok: true };
+  try {
+    const res = await fetch(`${getServerBaseUrl()}/api/auth/heartbeat`, {
+      method: "POST",
+      headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ lastActivity, errorMessage, clearError }),
+    });
+    if (res.status === 401) {
+      setDeviceToken("");
+      window.dispatchEvent(new CustomEvent("aetherflix:session-revoked"));
+      return { ok: false, revoked: true };
+    }
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function logoutDeviceSession() {
+  const token = getDeviceToken();
+  if (token) {
+    try {
+      await fetch(`${getServerBaseUrl()}/api/auth/logout`, {
+        method: "POST",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      });
+    } catch {}
+  }
+  setDeviceToken("");
+}
+
 // Helper to resolve remote server base URL for Smart TV & mobile clients
 export function getServerBaseUrl() {
   if (typeof window === "undefined") return "";
@@ -57,10 +115,12 @@ export function initWebAdapter() {
 
   const secureMemoryStore = new Map();
 
-  // Pre-fetch server config (e.g. TMDB key passed via Docker/Render env)
+  // Pre-fetch server config (e.g. TMDB key passed via Docker/Render/Vercel env)
   let serverConfig = null;
   const loadServerConfig = () =>
-    fetch(`${getServerBaseUrl()}/api/config`)
+    fetch(`${getServerBaseUrl()}/api/config`, {
+      headers: getAuthHeaders(),
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((cfg) => {
         if (!cfg) return null;
@@ -74,10 +134,12 @@ export function initWebAdapter() {
       .catch(() => null);
 
   let serverConfigPromise = loadServerConfig();
-  window.addEventListener("aetherflix:server-url-changed", () => {
+  const reloadConfig = () => {
     serverConfig = null;
     serverConfigPromise = loadServerConfig();
-  });
+  };
+  window.addEventListener("aetherflix:server-url-changed", reloadConfig);
+  window.addEventListener("aetherflix:auth-changed", reloadConfig);
 
   window.electron = {
     _isWebPolyfill: true,
@@ -230,7 +292,7 @@ export function initWebAdapter() {
       try {
         const res = await fetch(`${getServerBaseUrl()}/api/hianime/resolve`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(args),
         });
         if (!res.ok) {
@@ -245,7 +307,7 @@ export function initWebAdapter() {
     setPlayerVideo: async (args) => {
       const res = await fetch(`${getServerBaseUrl()}/api/hianime/set-player-video`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(args),
       });
       const data = await res.json().catch(() => ({}));
@@ -264,7 +326,7 @@ export function initWebAdapter() {
       try {
         const res = await fetch(`${getServerBaseUrl()}/api/subtitles/search`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(args),
         });
         return await res.json();
@@ -279,7 +341,7 @@ export function initWebAdapter() {
       try {
         const res = await fetch(`${getServerBaseUrl()}/api/subtitles/download`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(args),
         });
         return await res.json();
