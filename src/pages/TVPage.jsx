@@ -456,9 +456,7 @@ export default function TVPage({
   const credits = useCredits("tv", item.id, apiKey);
   const [m3u8Url, setM3u8Url] = useState(null);
   const [interceptedSubs, setInterceptedSubs] = useState([]);
-  const [playerSource, setPlayerSource] = useState(
-    () => storage.get("playerSource") || NON_ANIME_DEFAULT_SOURCE,
-  );
+  const [playerSource, setPlayerSource] = useState("vidrift");
   // Accent colour + subtitle lang come from App-level state (via props),
   // so they are always fresh after Settings save without any extra storage reads.
   const playerAccentColor = playerSettings?.accentColor ?? null;
@@ -795,28 +793,19 @@ export default function TVPage({
         .catch(() => {
           if (mounted) setAnilistLoading(false);
         });
-      // Switch to anime source if current source is not an anime source
-      // (anime-only tagged sources and anime-capable ones like Vidnest are fine)
-      if (!sourceIsAnimeCapable(playerSource)) {
-        const saved = storage.get("playerSource");
-        setPlayerSource(
-          sourceIsAnimeCapable(saved) ? saved : ANIME_DEFAULT_SOURCE,
-        );
-      }
+      // Keep default source on Vidrift (all other sources remain selectable manually)
     } else {
       setAnilistLoading(false);
-      // Switch back to non-anime source if current source is anime-only
-      const currentSrc = PLAYER_SOURCES.find((s) => s.id === playerSource);
-      if (currentSrc?.tag) {
-        const saved = storage.get("playerSource");
-        const savedSrc = PLAYER_SOURCES.find((s) => s.id === saved);
-        setPlayerSource(!savedSrc?.tag ? saved : NON_ANIME_DEFAULT_SOURCE);
-      }
     }
     return () => {
       mounted = false;
     };
   }, [item.id, isAnime]);
+
+  // Always start each newly selected show on Vidrift
+  useEffect(() => {
+    setPlayerSource("vidrift");
+  }, [item.id]);
 
   // Movie-only sources (e.g. KinoHub) can't play series -> fall back to the
   // default source for this page (the saved choice is kept for the movie page)

@@ -116,9 +116,7 @@ export default function MoviePage({
 
   const [m3u8Url, setM3u8Url] = useState(null);
   const [interceptedSubs, setInterceptedSubs] = useState([]);
-  const [playerSource, setPlayerSource] = useState(
-    () => storage.get("playerSource") || NON_ANIME_DEFAULT_SOURCE,
-  );
+  const [playerSource, setPlayerSource] = useState("vidrift");
 
   // Accent colour + subtitle lang come from App-level state (via props),
   // so they are always fresh after Settings save without any extra storage reads.
@@ -395,7 +393,12 @@ export default function MoviePage({
     setWebviewLoading(true); // instantly blank the player on every source/item switch
   }, [item.id, playerSource, dubMode]);
 
-  // Fetch AniList data + auto-set source for anime/non-anime
+  // Always start each newly selected title on Vidrift (all other sources remain selectable manually)
+  useEffect(() => {
+    setPlayerSource("vidrift");
+  }, [item.id]);
+
+  // Fetch AniList metadata for anime titles (keep default source on Vidrift)
   useEffect(() => {
     let mounted = true;
     if (isAnime) {
@@ -404,22 +407,6 @@ export default function MoviePage({
           if (mounted && data) setAnilistData(data);
         },
       );
-      // Switch to anime source if current source is not an anime source
-      // (anime-only tagged sources and anime-capable ones like Vidnest are fine)
-      if (!sourceIsAnimeCapable(playerSource)) {
-        const saved = storage.get("playerSource");
-        setPlayerSource(
-          sourceIsAnimeCapable(saved) ? saved : ANIME_DEFAULT_SOURCE,
-        );
-      }
-    } else {
-      // Switch back to non-anime source if current source is anime-only
-      const currentSrc = PLAYER_SOURCES.find((s) => s.id === playerSource);
-      if (currentSrc?.tag) {
-        const saved = storage.get("playerSource");
-        const savedSrc = PLAYER_SOURCES.find((s) => s.id === saved);
-        setPlayerSource(!savedSrc?.tag ? saved : NON_ANIME_DEFAULT_SOURCE);
-      }
     }
     return () => {
       mounted = false;
