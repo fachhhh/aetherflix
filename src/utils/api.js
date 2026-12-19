@@ -181,7 +181,6 @@ const ALL_PLAYER_SOURCES = [
     colorParam: "brandColor",
     langParam: "sub",
     params: {
-      title: "true",
       hide: "next,episodes,cast",
     },
     movieUrl: (id) => `https://embed.vidrift.net/embed/movie/${id}`,
