@@ -78,6 +78,8 @@ import {
   GAMEPAD_CLEANUP_JS,
 } from "../utils/playerGamepadScript";
 import { useSourceId } from "../utils/useSourceId";
+import { useExtraRatings } from "../utils/useExtraRatings";
+import { ExtraRatingChips } from "../components/ExtraRatings";
 import { useAudioLangPreference } from "../utils/useAudioLangPreference";
 import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
@@ -236,6 +238,8 @@ export default function MoviePage({
   // Age rating
   const [rating, setRating] = useState({ cert: null, minAge: null });
   const [imdbRating, setImdbRating] = useState(null);
+  const { omdb, tvmaze } = useExtraRatings("movie", item.id, apiKey);
+  const shownImdb = imdbRating || omdb?.imdb; // OMDb backs up the Agregarr IMDb score
   const ageLimitSetting = useMemo(() => getAgeLimitSetting(storage), []);
   const ratingCountry = useMemo(() => getRatingCountry(storage), []);
   const restricted = isRestricted(rating.minAge, ageLimitSetting);
@@ -944,18 +948,19 @@ export default function MoviePage({
               ))}
             </div>
             <div className="detail-meta">
-              {imdbRating && (
+              {shownImdb && (
                 <span className="detail-rating" title="IMDb">
-                  <StarIcon /> {Number(imdbRating).toFixed(1)}
+                  <StarIcon /> {Number(shownImdb).toFixed(1)}
                   <span style={{ fontSize: "0.75em", opacity: 0.7, marginLeft: 2 }}>IMDb</span>
                 </span>
               )}
               {displayScore && (
                 <span className="detail-rating" title="TMDB">
                   <StarIcon /> {displayScore}
-                  {!imdbRating && <span style={{ fontSize: "0.75em", opacity: 0.7, marginLeft: 2 }}>TMDB</span>}
+                  {!shownImdb && <span style={{ fontSize: "0.75em", opacity: 0.7, marginLeft: 2 }}>TMDB</span>}
                 </span>
               )}
+              <ExtraRatingChips omdb={omdb} tvmaze={tvmaze} />
               {year && <span>{year}</span>}
               {d.runtime && <span>{t("movie.runtimeMin", { runtime: d.runtime })}</span>}
               {d.original_language && (

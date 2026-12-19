@@ -2261,6 +2261,73 @@ function TmdbLanguageSection() {
   );
 }
 
+// ── OMDb (extra ratings) ──────────────────────────────────────────────────────
+
+function OmdbKeySection() {
+  const { t } = useTranslation();
+  const [key, setKey] = useState(
+    () => storage.get(STORAGE_KEYS.OMDB_API_KEY) || "",
+  );
+  const [saved, setSaved] = useState(false);
+
+  const handleSave = () => {
+    storage.set(STORAGE_KEYS.OMDB_API_KEY, key.trim());
+    storage.remove("extraRatingsCache");
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  };
+
+  return (
+    <div style={{ marginBottom: 40 }}>
+      <div className="settings-section-title">{t("settings.omdb.title")}</div>
+      <div
+        style={{
+          fontSize: 13,
+          color: "var(--text3)",
+          marginBottom: 16,
+          lineHeight: 1.6,
+        }}
+      >
+        {t("settings.omdb.description")}{" "}
+        <a
+          href="https://www.omdbapi.com/apikey.aspx"
+          target="_blank"
+          rel="noreferrer"
+          style={{ color: "var(--red)" }}
+          onClick={(e) => {
+            if (window.electron?.openExternal) {
+              e.preventDefault();
+              window.electron.openExternal("https://www.omdbapi.com/apikey.aspx");
+            }
+          }}
+        >
+          {t("settings.omdb.getKey")}
+        </a>
+      </div>
+      <div
+        style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}
+      >
+        <input
+          className="apikey-input"
+          style={{ flex: 1, maxWidth: 340, marginBottom: 0 }}
+          placeholder={t("settings.omdb.placeholder")}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          aria-label={t("settings.omdb.title")}
+        />
+        <button className="btn btn-primary" onClick={handleSave}>
+          {t("settings.common.save")}
+        </button>
+        {saved && (
+          <span style={{ fontSize: 13, color: "#48c774" }}>
+            {t("settings.omdb.saved")}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── Subtitle Settings ─────────────────────────────────────────────────────────
 function SubtitleSettingsSection() {
   const { t } = useTranslation();
@@ -4067,6 +4134,10 @@ export default function SettingsPage({
           <Divider />
 
           <TmdbLanguageSection />
+
+          <Divider />
+
+          <OmdbKeySection />
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════ */}

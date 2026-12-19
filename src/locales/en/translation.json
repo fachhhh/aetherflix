@@ -426,6 +426,13 @@
         "fr": "French",
         "ru": "Russian"
       }
+    },
+    "omdb": {
+      "title": "OMDb Ratings",
+      "description": "Optional. Add a free OMDb API key to show Rotten Tomatoes and Metacritic scores on movie and show pages. TVmaze ratings and air schedules need no key.",
+      "getKey": "Get a free key",
+      "placeholder": "OMDb API key",
+      "saved": "✓ Saved"
     }
   },
   "closeConfirm": {
@@ -1045,7 +1052,8 @@
       "playing": "Playing",
       "downloadingClickView": "Downloading… - click to view in Downloads",
       "downloadedClickView": "Downloaded - click to view in Downloads"
-    }
+    },
+    "nextEpisode": "Next: S{{season}}E{{episode}}, {{date}}"
   },
   "genres": {
     "title": "Browse by Genre",

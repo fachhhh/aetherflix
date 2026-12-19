@@ -89,6 +89,8 @@ import {
   GAMEPAD_CLEANUP_JS,
 } from "../utils/playerGamepadScript";
 import { useSourceId } from "../utils/useSourceId";
+import { useExtraRatings } from "../utils/useExtraRatings";
+import { ExtraRatingChips, TvmazeSchedule } from "../components/ExtraRatings";
 import { useAudioLangPreference } from "../utils/useAudioLangPreference";
 import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
@@ -563,6 +565,8 @@ export default function TVPage({
   // Age rating
   const [rating, setRating] = useState({ cert: null, minAge: null });
   const [imdbRating, setImdbRating] = useState(null);
+  const { omdb, tvmaze } = useExtraRatings("tv", item.id, apiKey);
+  const shownImdb = imdbRating || omdb?.imdb; // OMDb backs up the Agregarr IMDb score
   const ageLimitSetting = useMemo(() => getAgeLimitSetting(storage), []);
   const ratingCountry = useMemo(() => getRatingCountry(storage), []);
   const restricted = isRestricted(rating.minAge, ageLimitSetting);
@@ -1906,18 +1910,19 @@ export default function TVPage({
                   ))}
                 </div>
                 <div className="detail-meta">
-                  {imdbRating && (
+                  {shownImdb && (
                     <span className="detail-rating" title="IMDb">
-                      <StarIcon /> {Number(imdbRating).toFixed(1)}
+                      <StarIcon /> {Number(shownImdb).toFixed(1)}
                       <span style={{ fontSize: "0.75em", opacity: 0.7, marginLeft: 2 }}>IMDb</span>
                     </span>
                   )}
                   {displayScore && (
                     <span className="detail-rating" title="TMDB">
                       <StarIcon /> {displayScore}
-                      {!imdbRating && <span style={{ fontSize: "0.75em", opacity: 0.7, marginLeft: 2 }}>TMDB</span>}
+                      {!shownImdb && <span style={{ fontSize: "0.75em", opacity: 0.7, marginLeft: 2 }}>TMDB</span>}
                     </span>
                   )}
+                  <ExtraRatingChips omdb={omdb} tvmaze={tvmaze} />
                   {year && <span>{year}</span>}
                   {displaySeasonCount > 0 && (
                     <span>
@@ -1948,6 +1953,7 @@ export default function TVPage({
                     )}
                   </div>
                 )}
+                <TvmazeSchedule tvmaze={tvmaze} />
                 <p className="detail-overview">{displayOverview}</p>
                 <div className="detail-actions">
                   {trailerKey &&

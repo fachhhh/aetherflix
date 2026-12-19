@@ -49,6 +49,8 @@ export const BACKUP_KEYS = [
   "historyEnabled",
   // TMDB metadata language (e.g. "de-DE")
   "tmdbLang",
+  // OMDb key for Rotten Tomatoes / Metacritic ratings
+  "omdbApiKey",
   // App UI language
   "uiLang",
   // Notification preferences

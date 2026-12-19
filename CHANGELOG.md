@@ -4,9 +4,14 @@ All notable changes to the **Streambert Web & Docker Edition** fork.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-15
+
 Synced with upstream Streambert after 2.7.0 (localization, #228).
 
 ### Added
+- Vidzee, a new English source for movies and series. It plays inside the web player's popup-blocking sandbox and has shows Vidrift is missing, such as White Collar.
+- TVmaze on show pages (no key needed): a TVmaze rating, the network, and when the next episode airs in your local time.
+- OMDb ratings: add a free OMDb API key under Settings → OMDb Ratings to see Rotten Tomatoes and Metacritic scores on movie and show pages. OMDb also fills in the IMDb rating when the free ratings service has none.
 - Continue where you left off: pressing Play on a movie or episode you stopped partway through picks up at that point (from 30 seconds in, until 95% watched). Web: Vidrift (the default source) and HiAnime, which report their position to the app; this also makes progress bars, Continue Watching and auto-watched work on the web for those sources. Desktop: every source whose video the app can read.
 - Genres page: browse movies and series by genre (plus a "Classics" pick), filter by type, sort by popularity, rating or date. Upstream community PR #173.
 - Advanced search filters: type, category (anime, K-drama, documentary…), genre, original language, release years, minimum rating and sort, also without search text. Upstream PR #219.

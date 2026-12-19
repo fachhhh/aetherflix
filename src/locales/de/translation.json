@@ -426,6 +426,13 @@
         "fr": "",
         "ru": ""
       }
+    },
+    "omdb": {
+      "title": "OMDb-Bewertungen",
+      "description": "Optional. Mit einem kostenlosen OMDb-API-Schlüssel werden auf Film- und Serienseiten Rotten-Tomatoes- und Metacritic-Wertungen angezeigt. TVmaze-Bewertungen und Sendezeiten brauchen keinen Schlüssel.",
+      "getKey": "Kostenlosen Schlüssel holen",
+      "placeholder": "OMDb-API-Schlüssel",
+      "saved": "✓ Gespeichert"
     }
   },
   "closeConfirm": {
@@ -1045,7 +1052,8 @@
       "playing": "",
       "downloadingClickView": "",
       "downloadedClickView": ""
-    }
+    },
+    "nextEpisode": "Nächste: S{{season}}E{{episode}}, {{date}}"
   },
   "genres": {
     "title": "",

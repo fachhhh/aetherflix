@@ -189,6 +189,19 @@ const ALL_PLAYER_SOURCES = [
       `https://embed.vidrift.net/embed/tv/${id}/${season}/${ep}`,
   },
   {
+    id: "vidzee",
+    label: "Vidzee",
+    tag: null,
+    note: null,
+    supportsProgress: true,
+    colorParam: null,
+    langParam: null,
+    params: {},
+    movieUrl: (id) => `https://player.vidzee.wtf/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://player.vidzee.wtf/embed/tv/${id}/${season}/${ep}`,
+  },
+  {
     id: "vidnest",
     label: "Vidnest",
     tag: null, // not anime-only -> works for movies/TV as well
