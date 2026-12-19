@@ -12,9 +12,64 @@
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+        <script>
+            // Smart TV (Tizen 5/6 / Chromium 69-76 / Philips TV) compatibility polyfills
+            (function () {
+                if (typeof globalThis === "undefined") { window.globalThis = window; }
+                if (!Object.hasOwn) {
+                    Object.hasOwn = function (obj, prop) {
+                        return Object.prototype.hasOwnProperty.call(obj, prop);
+                    };
+                }
+                if (!String.prototype.replaceAll) {
+                    String.prototype.replaceAll = function (search, replacement) {
+                        return this.split(search).join(replacement);
+                    };
+                }
+                if (!Array.prototype.at) {
+                    Array.prototype.at = function (n) {
+                        n = Math.trunc(n) || 0;
+                        if (n < 0) n += this.length;
+                        if (n < 0 || n >= this.length) return undefined;
+                        return this[n];
+                    };
+                }
+                if (typeof AbortSignal !== "undefined" && !AbortSignal.timeout) {
+                    AbortSignal.timeout = function (ms) {
+                        var ctrl = new AbortController();
+                        setTimeout(function () { ctrl.abort(); }, ms);
+                        return ctrl.signal;
+                    };
+                }
+                function showBootError(msg) {
+                    var el = document.getElementById("tv-boot-err");
+                    if (!el) {
+                        el = document.createElement("div");
+                        el.id = "tv-boot-err";
+                        el.style.cssText = "position:fixed;bottom:16px;left:16px;right:16px;z-index:999999;background:#2b0d12;border:1px solid #ef4444;color:#fecaca;padding:12px 16px;border-radius:10px;font:13px/1.5 monospace;white-space:pre-wrap;";
+                        document.body && document.body.appendChild(el);
+                    }
+                    el.textContent = "AetherFlix Boot Error:\n" + msg;
+                }
+                window.addEventListener("error", function (e) {
+                    var root = document.getElementById("root");
+                    if (!root || !root.children.length || root.getAttribute("data-boot") === "1") {
+                        showBootError((e.message || "Script error") + (e.filename ? " (" + e.filename + ":" + e.lineno + ")" : ""));
+                    }
+                });
+                window.addEventListener("unhandledrejection", function (e) {
+                    var root = document.getElementById("root");
+                    if (!root || !root.children.length || root.getAttribute("data-boot") === "1") {
+                        showBootError(String(e.reason && (e.reason.stack || e.reason.message) || e.reason || "Promise rejected"));
+                    }
+                });
+            })();
+        </script>
     </head>
     <body>
-        <div id="root"></div>
+        <div id="root" data-boot="1" style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#070709;color:#9da0b0;font-family:sans-serif;font-size:18px;">
+            Memuat AetherFlix...
+        </div>
         <script type="module" src="/src/main.jsx"></script>
     </body>
 </html>

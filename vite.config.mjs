@@ -7,7 +7,8 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     base: "./",
     build: {
-      target: "chrome69",
+      target: "es2015",
+      cssTarget: "chrome61",
       emptyOutDir: false,
       minify: "terser",
       terserOptions: {

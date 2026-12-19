@@ -8,7 +8,9 @@ import { initWebAdapter } from "./utils/webAdapter";
 
 initWebAdapter();
 
-ReactDOM.createRoot(document.getElementById("root")).render(
+const rootEl = document.getElementById("root");
+if (rootEl) rootEl.removeAttribute("data-boot");
+ReactDOM.createRoot(rootEl).render(
   <React.StrictMode>
     <ErrorBoundary>
       <App />
