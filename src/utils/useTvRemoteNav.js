@@ -23,6 +23,8 @@ export function useTvRemoteNav({ onBack, onOpenSearch }) {
   onOpenSearchRef.current = onOpenSearch;
 
   useEffect(() => {
+    let lastNavTs = 0;
+
     function handleKeyDown(e) {
       // When a video is playing, allow media controls or let the player handle it
       if (isPlayerGamepadActive()) {
@@ -64,56 +66,43 @@ export function useTvRemoteNav({ onBack, onOpenSearch }) {
         return;
       }
 
-      switch (e.key) {
-        case "ArrowUp":
-        case "Up":
-          if (isInput && activeTag === "textarea") return;
-          e.preventDefault();
-          ensureInitialFocus();
-          moveGamepadFocus("up");
-          break;
+      // Normalize both e.key and legacy TV keyCode (Samsung Tizen / older Chromium)
+      const k = e.key;
+      const kc = e.keyCode;
+      let dir = null;
+      if (k === "ArrowUp" || k === "Up" || kc === 38) dir = "up";
+      else if (k === "ArrowDown" || k === "Down" || kc === 40) dir = "down";
+      else if (k === "ArrowLeft" || k === "Left" || kc === 37) dir = "left";
+      else if (k === "ArrowRight" || k === "Right" || kc === 39) dir = "right";
 
-        case "ArrowDown":
-        case "Down":
-          if (isInput && activeTag === "textarea") return;
-          e.preventDefault();
-          ensureInitialFocus();
-          moveGamepadFocus("down");
-          break;
+      if (dir) {
+        if (isInput && (dir === "left" || dir === "right" || activeTag === "textarea")) {
+          return;
+        }
+        e.preventDefault();
+        // Throttle rapid key-repeat on slow TV CPUs so focus doesn't lag behind
+        const now = Date.now();
+        if (e.repeat && now - lastNavTs < 85) return;
+        lastNavTs = now;
+        if (isInput) {
+          try { document.activeElement.blur(); } catch {}
+        }
+        moveGamepadFocus(dir);
+        return;
+      }
 
-        case "ArrowLeft":
-        case "Left":
-          if (isInput) return;
-          e.preventDefault();
-          ensureInitialFocus();
-          moveGamepadFocus("left");
-          break;
+      if (k === "Enter" || k === "Select" || kc === 13) {
+        if (isInput) return;
+        e.preventDefault();
+        ensureInitialFocus();
+        confirmGamepadFocus();
+        return;
+      }
 
-        case "ArrowRight":
-        case "Right":
-          if (isInput) return;
-          e.preventDefault();
-          ensureInitialFocus();
-          moveGamepadFocus("right");
-          break;
-
-        case "Enter":
-        case "Select":
-          if (isInput) return;
-          e.preventDefault();
-          ensureInitialFocus();
-          confirmGamepadFocus();
-          break;
-
-        // TV Remote Color Buttons
-        case "ColorF0Red":
-        case "F1":
-          e.preventDefault();
-          onOpenSearchRef.current?.();
-          break;
-
-        default:
-          break;
+      // TV Remote Color Buttons
+      if (k === "ColorF0Red" || k === "F1" || kc === 403) {
+        e.preventDefault();
+        onOpenSearchRef.current?.();
       }
     }
 

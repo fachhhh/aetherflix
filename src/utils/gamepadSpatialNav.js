@@ -14,7 +14,7 @@ const FOCUSABLE_SELECTOR = [
   ".card",
   ".sidebar-btn",
   '[tabindex]:not([tabindex="-1"])',
-  "input:not([disabled])",
+  'input:not([disabled]):not([tabindex="-1"])',
   "select:not([disabled])",
   "textarea:not([disabled])",
 ].join(",");
@@ -23,22 +23,25 @@ const FOCUS_CLASS = "gamepad-focused";
 
 let currentEl = null;
 
-function isVisible(el) {
-  if (!el || !(el instanceof HTMLElement)) return false;
-  if (el.closest("[data-gamepad-ignore]")) return false;
-  const style = getComputedStyle(el);
-  if (style.visibility === "hidden" || style.display === "none") return false;
-  if (el.offsetParent === null && style.position !== "fixed") return false;
+// Fast visibility + bounding rect check in ONE pass (avoids calling getComputedStyle 100x per D-Pad press)
+function measureVisible(el) {
+  if (!el || !(el instanceof HTMLElement)) return null;
+  if (el.hasAttribute("data-gamepad-ignore") || el.closest("[data-gamepad-ignore]")) return null;
+  if (el.offsetWidth === 0 && el.offsetHeight === 0) return null;
   const rect = el.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) return false;
+  if (rect.width === 0 || rect.height === 0) return null;
   // Allow a little overscroll so off-screen-but-scrollable items still count.
-  return rect.bottom > -80 && rect.top < window.innerHeight + 80;
+  if (rect.bottom <= -80 || rect.top >= window.innerHeight + 80) return null;
+  return rect;
 }
 
 function isModalRoot(el) {
   if (!(el instanceof HTMLElement)) return false;
+  if (el.offsetWidth === 0 && el.offsetHeight === 0) return false;
   const style = getComputedStyle(el);
-  if (style.position !== "fixed") return false;
+  if (style.display === "none" || style.visibility === "hidden" || style.position !== "fixed") {
+    return false;
+  }
   const rect = el.getBoundingClientRect();
   return (
     rect.width >= window.innerWidth * 0.6 &&
@@ -47,42 +50,49 @@ function isModalRoot(el) {
 }
 
 function getScopeRoot() {
-  const overlays = Array.from(
-    document.querySelectorAll('[class*="overlay"]'),
-  ).filter((el) => isVisible(el) && isModalRoot(el));
-  if (overlays.length === 0) return document;
-  return overlays[overlays.length - 1];
+  const overlays = document.querySelectorAll('[class*="overlay"], [data-gamepad-scope="modal"]');
+  let topModal = null;
+  for (let i = 0; i < overlays.length; i++) {
+    if (isModalRoot(overlays[i])) topModal = overlays[i];
+  }
+  return topModal || document;
 }
 
-function getCandidates() {
+function getCandidatesWithRects() {
   const root = getScopeRoot();
   const semantic = root.querySelectorAll(FOCUSABLE_SELECTOR);
   const out = [];
-  for (const el of semantic) {
-    if (!isVisible(el)) continue;
-    out.push(el);
+  for (let i = 0; i < semantic.length; i++) {
+    const el = semantic[i];
+    const rect = measureVisible(el);
+    if (rect) out.push({ el, rect });
   }
   return out;
 }
 
 function clearHighlight() {
-  currentEl?.classList.remove(FOCUS_CLASS);
+  if (currentEl) currentEl.classList.remove(FOCUS_CLASS);
 }
 
 export function setGamepadFocus(el, { scroll = true } = {}) {
+  if (currentEl === el && el && el.classList.contains(FOCUS_CLASS)) return;
   clearHighlight();
   currentEl = el || null;
   if (!currentEl) return;
   currentEl.classList.add(FOCUS_CLASS);
   try {
-    currentEl.focus?.({ preventScroll: true });
+    currentEl.focus({ preventScroll: true });
   } catch {}
   if (scroll) {
-    currentEl.scrollIntoView?.({
-      block: "nearest",
-      inline: "nearest",
-      behavior: "auto",
-    });
+    try {
+      currentEl.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+        behavior: "auto",
+      });
+    } catch {
+      currentEl.scrollIntoView(false);
+    }
   }
 }
 
@@ -107,6 +117,7 @@ export function confirmGamepadFocus() {
 export function dismissActiveOverlay() {
   const root = getScopeRoot();
   if (root === document) return false;
+  if (root.hasAttribute("data-gamepad-no-dismiss")) return false;
   const closeBtn = root.querySelector(
     '[data-gamepad-close], [aria-label="Close" i], .modal-close, .close-btn',
   );
@@ -115,8 +126,6 @@ export function dismissActiveOverlay() {
     return true;
   }
   if (root instanceof HTMLElement) {
-    // Most overlays here close on a click of the backdrop itself (the inner
-    // panel stops propagation), so clicking the root is a safe fallback.
     root.click();
     return true;
   }
@@ -127,8 +136,8 @@ function pickInitial(candidates) {
   if (candidates.length === 0) return null;
   let best = null;
   let bestScore = Infinity;
-  for (const el of candidates) {
-    const r = el.getBoundingClientRect();
+  for (let i = 0; i < candidates.length; i++) {
+    const { el, rect: r } = candidates[i];
     const score = Math.max(0, r.top) * 2 + Math.max(0, r.left);
     if (score < bestScore) {
       bestScore = score;
@@ -146,35 +155,30 @@ const DIR_VECTOR = {
 };
 
 export function moveGamepadFocus(direction) {
-  const candidates = getCandidates();
+  const candidates = getCandidatesWithRects();
   if (candidates.length === 0) return;
 
   const from = getGamepadFocus();
-  if (!from || !candidates.includes(from)) {
+  const fromEntry = from ? candidates.find((c) => c.el === from) : null;
+  if (!fromEntry) {
     setGamepadFocus(pickInitial(candidates));
     return;
   }
 
-  const fromRect = from.getBoundingClientRect();
-  const fromCenter = {
-    x: fromRect.left + fromRect.width / 2,
-    y: fromRect.top + fromRect.height / 2,
-  };
+  const fromRect = fromEntry.rect;
+  const fromX = fromRect.left + fromRect.width * 0.5;
+  const fromY = fromRect.top + fromRect.height * 0.5;
   const [dx, dy] = DIR_VECTOR[direction];
 
   let best = null;
   let bestScore = Infinity;
-  for (const el of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const { el, rect: r } = candidates[i];
     if (el === from) continue;
-    const r = el.getBoundingClientRect();
-    const center = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    const vx = center.x - fromCenter.x;
-    const vy = center.y - fromCenter.y;
-    // Candidate must lie (at least a bit) in the pressed direction.
+    const vx = r.left + r.width * 0.5 - fromX;
+    const vy = r.top + r.height * 0.5 - fromY;
     const primary = vx * dx + vy * dy;
     if (primary <= 0) continue;
-    // Penalise perpendicular drift so rows/columns feel straight rather
-    // than jumping diagonally to the nearest raw-distance element.
     const perpendicular = Math.abs(vx * dy - vy * dx);
     const score = primary + perpendicular * 2.5;
     if (score < bestScore) {
@@ -188,5 +192,5 @@ export function moveGamepadFocus(direction) {
 
 export function ensureInitialFocus() {
   if (getGamepadFocus()) return;
-  setGamepadFocus(pickInitial(getCandidates()));
+  setGamepadFocus(pickInitial(getCandidatesWithRects()));
 }

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { getServerBaseUrl, setDeviceToken } from "../utils/webAdapter";
+import { setGamepadFocus } from "../utils/gamepadSpatialNav";
 
 function detectDefaultDeviceInfo() {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
@@ -50,6 +51,14 @@ export default function AuthGateModal({ revoked, onAuthenticated }) {
   });
   const [serverSaved, setServerSaved] = useState(false);
   const hiddenInputRef = useRef(null);
+  const firstDigitBtnRef = useRef(null);
+
+  // On Smart TVs, immediately focus numpad button "1" so D-Pad navigation starts cleanly
+  useEffect(() => {
+    if (defaults.category === "tv" && firstDigitBtnRef.current) {
+      setGamepadFocus(firstDigitBtnRef.current, { scroll: false });
+    }
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -133,6 +142,8 @@ export default function AuthGateModal({ revoked, onAuthenticated }) {
 
   return (
     <div
+      data-gamepad-scope="modal"
+      data-gamepad-no-dismiss="true"
       style={{
         position: "fixed",
         top: 0,
@@ -252,6 +263,8 @@ export default function AuthGateModal({ revoked, onAuthenticated }) {
 
         <input
           ref={hiddenInputRef}
+          tabIndex={-1}
+          data-gamepad-ignore="true"
           type="tel"
           inputMode="numeric"
           autoComplete="one-time-code"
@@ -293,6 +306,7 @@ export default function AuthGateModal({ revoked, onAuthenticated }) {
           {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => (
             <button
               key={n}
+              ref={n === "1" ? firstDigitBtnRef : undefined}
               type="button"
               disabled={loading}
               onClick={() => handleDigit(n)}
