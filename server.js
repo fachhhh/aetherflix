@@ -498,6 +498,113 @@ app.get("/api/admin/catalog", requireAdminAuth, async (req, res) => {
   }
 });
 
+// Pure on-the-fly GET (nothing stored in Redis) for GitHub commits & Vercel deploys
+app.get("/api/admin/deploys", requireAdminAuth, async (req, res) => {
+  const repo = (process.env.GITHUB_REPO || "fachhhh/aetherflix").trim();
+  const githubToken = (process.env.GITHUB_TOKEN || "").trim();
+  const vercelToken = (process.env.VERCEL_TOKEN || "").trim();
+  const vercelProject = (process.env.VERCEL_PROJECT_ID || "aetherflix").trim();
+  const vercelTeam = (process.env.VERCEL_TEAM_ID || "").trim();
+
+  const ghHeaders = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "AetherFlix-Admin",
+  };
+  if (githubToken) ghHeaders.Authorization = `Bearer ${githubToken}`;
+
+  const fetchCommits = async () => {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${repo}/commits?per_page=10`, {
+        headers: ghHeaders,
+      });
+      if (!r.ok) return { ok: false, error: `GitHub HTTP ${r.status}`, items: [] };
+      const list = await r.json();
+      return {
+        ok: true,
+        repo,
+        items: (Array.isArray(list) ? list : []).map((c) => ({
+          sha: (c.sha || "").slice(0, 7),
+          message: (c.commit?.message || "").split("\n")[0],
+          author: c.commit?.author?.name || c.author?.login || "unknown",
+          date: c.commit?.author?.date || null,
+          url: c.html_url || "",
+        })),
+      };
+    } catch (err) {
+      return { ok: false, error: err.message, items: [] };
+    }
+  };
+
+  const fetchVercelDeploys = async () => {
+    const currentDeployment = {
+      env: process.env.VERCEL_ENV || "local",
+      region: process.env.VERCEL_REGION || "local",
+      branch: process.env.VERCEL_GIT_COMMIT_REF || "main",
+      sha: (process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7) || null,
+      message: process.env.VERCEL_GIT_COMMIT_MESSAGE || null,
+      url: process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+    };
+
+    if (!vercelToken) {
+      return {
+        ok: true,
+        configured: false,
+        current: currentDeployment,
+        items: [],
+      };
+    }
+
+    try {
+      const params = new URLSearchParams({
+        app: vercelProject,
+        limit: "8",
+      });
+      if (vercelTeam) params.set("teamId", vercelTeam);
+      const r = await fetch(`https://api.vercel.com/v6/deployments?${params}`, {
+        headers: { Authorization: `Bearer ${vercelToken}` },
+      });
+      if (!r.ok) {
+        return {
+          ok: false,
+          configured: true,
+          current: currentDeployment,
+          error: `Vercel API HTTP ${r.status}`,
+          items: [],
+        };
+      }
+      const data = await r.json();
+      return {
+        ok: true,
+        configured: true,
+        current: currentDeployment,
+        items: (data.deployments || []).map((d) => ({
+          uid: d.uid,
+          state: d.readyState || d.state || "UNKNOWN",
+          target: d.target || "preview",
+          url: d.url ? `https://${d.url}` : "",
+          inspectorUrl: d.inspectorUrl || "",
+          createdAt: d.createdAt || d.created || null,
+          readyAt: d.ready || null,
+          commitSha: (d.meta?.githubCommitSha || "").slice(0, 7) || "",
+          commitMessage: (d.meta?.githubCommitMessage || "").split("\n")[0] || "",
+          branch: d.meta?.githubCommitRef || "",
+        })),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        configured: true,
+        current: currentDeployment,
+        error: err.message,
+        items: [],
+      };
+    }
+  };
+
+  const [commits, vercel] = await Promise.all([fetchCommits(), fetchVercelDeploys()]);
+  res.json({ ok: true, commits, vercel });
+});
+
 // ── Server Config & Pre-seeded API Keys (Protected by Device Auth) ────────────
 app.get("/api/config", requireDeviceAuth, (req, res) => {
   const tmdbKey = process.env.TMDB_API_KEY || process.env.TMDB_READ_ACCESS_TOKEN || null;

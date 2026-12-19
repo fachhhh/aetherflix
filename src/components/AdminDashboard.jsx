@@ -107,9 +107,10 @@ export default function AdminDashboard({ onClose }) {
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [tab, setTab] = useState("topology"); // "topology" | "catalog"
+  const [tab, setTab] = useState("topology"); // "topology" | "catalog" | "deploys"
   const [topology, setTopology] = useState(null);
   const [catalog, setCatalog] = useState(null);
+  const [deploys, setDeploys] = useState(null);
   const [loadingData, setLoadingData] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null); // { kind: "service"|"node", data }
   const [actionBusy, setActionBusy] = useState(false);
@@ -178,11 +179,30 @@ export default function AdminDashboard({ onClose }) {
     }
   }, [adminToken, adminFetch]);
 
+  const fetchDeploys = useCallback(async () => {
+    if (!adminToken) return;
+    setLoadingData(true);
+    try {
+      const data = await adminFetch("/api/admin/deploys");
+      if (data?.ok) setDeploys(data);
+    } catch (err) {
+      setLoginError(err.message);
+    } finally {
+      setLoadingData(false);
+    }
+  }, [adminToken, adminFetch]);
+
   useEffect(() => {
     if (!adminToken) return;
     fetchTopology();
     fetchCatalog();
   }, [adminToken, fetchTopology, fetchCatalog]);
+
+  useEffect(() => {
+    if (adminToken && tab === "deploys" && !deploys) {
+      fetchDeploys();
+    }
+  }, [adminToken, tab, deploys, fetchDeploys]);
 
   useEffect(() => {
     if (!adminToken || !autoRefresh) return;
@@ -482,7 +502,27 @@ export default function AdminDashboard({ onClose }) {
           </button>
           <button
             type="button"
-            onClick={fetchTopology}
+            onClick={() => setTab("deploys")}
+            style={{
+              padding: "7px 14px",
+              borderRadius: 8,
+              border: "none",
+              background: tab === "deploys" ? "#e50914" : "rgba(255,255,255,0.07)",
+              color: "#fff",
+              fontSize: 12.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            🚀 Deploy &amp; Commits
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (tab === "deploys") fetchDeploys();
+              else if (tab === "catalog") fetchCatalog();
+              else fetchTopology();
+            }}
             disabled={loadingData}
             style={{
               padding: "7px 12px",
@@ -888,7 +928,7 @@ export default function AdminDashboard({ onClose }) {
               </div>
             )}
           </div>
-        ) : (
+        ) : tab === "catalog" ? (
           /* Tab 2: Film Update & Coming Soon */
           <div style={{ maxWidth: 1280, margin: "0 auto", display: "flex", flexDirection: "column", gap: 24 }}>
             {[
@@ -940,6 +980,187 @@ export default function AdminDashboard({ onClose }) {
                 </div>
               </div>
             ))}
+          </div>
+        ) : (
+          /* Tab 3: Live Vercel Deploys & GitHub Commits (on-the-fly GET, zero storage) */
+          <div
+            style={{
+              maxWidth: 1280,
+              margin: "0 auto",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))",
+              gap: 18,
+            }}
+          >
+            {/* Vercel Deployments Column */}
+            <div
+              style={{
+                background: "#131726",
+                border: "1px solid rgba(255,255,255,0.09)",
+                borderRadius: 14,
+                padding: 18,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 700 }}>▲ Vercel Deployments</h3>
+                <span style={{ fontSize: 11, color: "#9ca3af" }}>Live GET (tanpa simpan)</span>
+              </div>
+
+              {deploys?.vercel?.current && (
+                <div
+                  style={{
+                    background: "rgba(34,197,94,0.08)",
+                    border: "1px solid rgba(34,197,94,0.3)",
+                    borderRadius: 10,
+                    padding: "10px 12px",
+                    marginBottom: 14,
+                    fontSize: 12,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: "#4ade80", marginBottom: 4 }}>
+                    ● Active Build ({deploys.vercel.current.env} • {deploys.vercel.current.region})
+                  </div>
+                  <div style={{ color: "#d1d5db" }}>
+                    Branch: <code>{deploys.vercel.current.branch}</code>
+                    {deploys.vercel.current.sha ? (
+                      <> • Commit: <code>{deploys.vercel.current.sha}</code></>
+                    ) : null}
+                  </div>
+                  {deploys.vercel.current.message && (
+                    <div style={{ color: "#9ca3af", marginTop: 3 }}>
+                      {deploys.vercel.current.message}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!deploys?.vercel?.configured ? (
+                <div
+                  style={{
+                    background: "rgba(255,255,255,0.03)",
+                    border: "1px dashed rgba(255,255,255,0.14)",
+                    borderRadius: 10,
+                    padding: 14,
+                    fontSize: 12.5,
+                    color: "#9ca3af",
+                    lineHeight: 1.6,
+                  }}
+                >
+                  Untuk menampilkan riwayat lengkap deploy Vercel di sini, tambahkan Environment Variable opsional{" "}
+                  <code style={{ color: "#e5e7eb" }}>VERCEL_TOKEN</code> (dari Vercel Account → Tokens) di project Vercel.
+                </div>
+              ) : deploys?.vercel?.error ? (
+                <div style={{ color: "#fca5a5", fontSize: 12.5 }}>{deploys.vercel.error}</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {(deploys?.vercel?.items || []).map((d) => {
+                    const isReady = d.state === "READY";
+                    const isErr = d.state === "ERROR" || d.state === "CANCELED";
+                    const badgeColor = isReady ? "#22c55e" : isErr ? "#ef4444" : "#f59e0b";
+                    return (
+                      <a
+                        key={d.uid}
+                        href={d.inspectorUrl || d.url || "#"}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          display: "block",
+                          textDecoration: "none",
+                          background: "rgba(255,255,255,0.03)",
+                          border: "1px solid rgba(255,255,255,0.08)",
+                          borderRadius: 10,
+                          padding: "10px 12px",
+                          color: "#f3f4f6",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {d.commitMessage || d.url || d.uid}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              color: badgeColor,
+                              flexShrink: 0,
+                            }}
+                          >
+                            ● {d.state}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 4, display: "flex", justifyContent: "space-between" }}>
+                          <span>
+                            {d.target} {d.commitSha ? `• ${d.commitSha}` : ""}
+                          </span>
+                          <span>{d.createdAt ? formatRelativeTime(d.createdAt) : "-"}</span>
+                        </div>
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* GitHub Commits Column */}
+            <div
+              style={{
+                background: "#131726",
+                border: "1px solid rgba(255,255,255,0.09)",
+                borderRadius: 14,
+                padding: 18,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 700 }}>🐙 GitHub Commits</h3>
+                <span style={{ fontSize: 11, color: "#9ca3af" }}>{deploys?.commits?.repo || "fachhhh/aetherflix"}</span>
+              </div>
+
+              {deploys?.commits?.error ? (
+                <div style={{ color: "#fca5a5", fontSize: 12.5 }}>{deploys.commits.error}</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {(deploys?.commits?.items || []).map((c) => (
+                    <a
+                      key={c.sha}
+                      href={c.url || "#"}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: "block",
+                        textDecoration: "none",
+                        background: "rgba(255,255,255,0.03)",
+                        border: "1px solid rgba(255,255,255,0.08)",
+                        borderRadius: 10,
+                        padding: "10px 12px",
+                        color: "#f3f4f6",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {c.message}
+                        </span>
+                        <code
+                          style={{
+                            fontSize: 11,
+                            color: "#60a5fa",
+                            background: "rgba(96,165,250,0.12)",
+                            padding: "2px 6px",
+                            borderRadius: 5,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {c.sha}
+                        </code>
+                      </div>
+                      <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 4, display: "flex", justifyContent: "space-between" }}>
+                        <span>{c.author}</span>
+                        <span>{c.date ? formatRelativeTime(new Date(c.date).getTime()) : "-"}</span>
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
