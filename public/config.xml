@@ -13,15 +13,19 @@
     <description>AetherFlix - Universal Smart TV &amp; Web Streaming</description>
     <icon src="logo.png"/>
     <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
     <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
     <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
     <tizen:profile name="tv-samsung"/>
+    <tizen:metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="true"/>
+    <tizen:content-security-policy>default-src 'self' https: http: data: blob: 'unsafe-inline' 'unsafe-eval'; script-src 'self' https: http: data: blob: 'unsafe-inline' 'unsafe-eval'; style-src 'self' https: http: 'unsafe-inline'; img-src 'self' https: http: data: blob:; media-src 'self' https: http: data: blob:; frame-src 'self' https: http:; connect-src 'self' https: http: wss:;</tizen:content-security-policy>
     <tizen:setting screen-orientation="landscape" 
                    context-menu="enable" 
                    background-support="disable" 
                    encryption="disable" 
                    install-location="auto"
                    hwkey-event="enable"/>
-    <tizen:allow-navigation>aetherflix-eight.vercel.app *.vercel.app *.*</tizen:allow-navigation>
+    <tizen:allow-navigation>https://aetherflix-eight.vercel.app/* https://*.vercel.app/*</tizen:allow-navigation>
+    <access origin="https://aetherflix-eight.vercel.app" subdomains="true"/>
     <access origin="*" subdomains="true"/>
 </widget>
