@@ -80,3 +80,70 @@ Seluruh file di Zona Terkunci diverifikasi **0 perubahan**:
 ## 4. Batasan & Catatan Lanjutan
 - **Interaksi di Dalam `<iframe>` Pihak Ketiga:** Ketika tombol **Kontrol Player** dipilih di HUD TV untuk berinteraksi langsung dengan elemen internal player Vidrift/Vidzee, beberapa tombol internal player pihak ketiga mungkin tetap bergantung pada dukungan keyboard masing-masing embed provider. Menekan tombol **`Return` (`10009`)** kapan saja akan mengembalikan fokus ke HUD TV agar pengguna tidak pernah terjebak di dalam iframe.
 - **Layar Non-1080p:** Konstanta `TV_CARD_STEP_X = 234`, `TV_ROW_STEP_Y = 380`, dan `TV_VISIBLE_CARDS = 6` dikalibrasi untuk viewport TV standar 16:9 (`1920×1080`, yang juga digunakan Samsung 4K TV untuk WebView UI).
+
+---
+
+## 5. Polish Pass & QA Verification
+
+### A. Ringkasan Perubahan Polish Pass per File
+| File | Ringkasan Perubahan |
+| :--- | :--- |
+| `src/components/Sidebar.jsx` | Menambahkan state kelas `.tv-sidebar-expanded` saat fokus masuk ke sidebar, label menu (`Search`, `Home`, `Genres`, `Library`, `Settings`) + brand wordmark, serta menyembunyikan tombol Back (`<`) dan utilitas bawah (Help / Fullscreen `[ ]`) khusus saat `isTvMode === true`. |
+| `src/pages/TVPage.jsx` | Meredesain `EpisodeCard` di mode TV menjadi kartu lanskap 16:9 full-bleed (`.tv-ep-card` dalam `.tv-episodes-grid`, tanpa tombol `MORE` dan tanpa sinopsis di dalam kartu; sinopsis penuh hanya di `.tv-ep-preview`), menambahkan tombol Hero **Play / Continue** di Zone 0, mengimplementasikan **3-Zone Vertical Focus Controller** (`Zone 0: Hero` ↔ `Zone 1: Season Tabs` ↔ `Zone 2: Episode Grid 3 kolom`) yang mengembalikan `.main.scrollTop = 0` saat naik ke Zone 0, serta menghubungkan picker `Server` & `Sub` pada `PlayerFrame`. |
+| `src/pages/MoviePage.jsx` | Memperbarui `tvControls` yang dikirim ke `PlayerFrame` agar mendukung D-Pad picker daftar `Server` (`onSelectSource`) dan `Sub` (`onSelectSubtitle`) dengan status `supportsSubParam`. |
+| `src/components/PlayerFrame.jsx` | Menghapus pill pojok kiri bawah `.tv-player-hint` agar tidak menumpuk kontrol Play/Pause/Seek bawaan embed, memindahkan petunjuk `Return: Keluar` ke top bar (ikut *auto-hide*), mengubah tombol `Server` & `Sub` menjadi **D-Pad Picker Panel** (`↑/↓` pilih, `OK` konfirmasi, `Return/Escape` tutup picker tanpa keluar player), mengganti label menjadi **`Menu Video (Resolusi/Audio)`** dengan toast 2,5 detik di atas-tengah dan mencegah *cross-origin iframe Escape trap*, serta menambahkan sinkronisasi `postMessage` Vidrift (`vidrift:get-state` / `vidrift:set`) dengan catatan jujur untuk provider tanpa dukungan parameter URL. |
+| `src/utils/subtitles.js` | Menambahkan `TV_SUBTITLE_OPTIONS` (`Indonesian (ID)`, `English (EN)`, `Matikan (Off)`), normalisasi kode bahasa ISO `normalizeSubtitleLang()` (`in`/`ind`/`in_id`/`id-ID` → `id`, `en-US` → `en`, `off` → `off`), dan pencocokan ketat `matchVidriftSubtitleTrack()` tanpa *substring collision*. |
+| `src/utils/api.js` | Menormalkan `subtitleLang` di `getSourceUrl()`, menghilangkan parameter `?sub=` saat bernilai `off`, serta mengekspor helper `sourceSupportsSubParam(sourceId)`. |
+| `src/styles/tv.css` | Mengubah sidebar menjadi **Docked Left Rail** penuh (`left: 0; top: 0; height: 100vh; width: 88px` → expand `244px`, latar solid `#0B0D12`), menambahkan gaya kartu episode 16:9 full-bleed (`calc((100% - 48px) / 3)`, tinggi seragam `316px`, *scrim* gradient bawah, 2-line clamp), gaya `.tv-player-hud-hint`, `.tv-player-picker`, `.tv-player-toast`, `.tv-player-exit-interactive`, serta menyembunyikan `.player-overlay-group` desktop di dalam `.tv-player-fullscreen`. 100% bebas `gap:`, `inset:`, `:has()`, `backdrop-filter`, dan `aspect-ratio`. |
+
+---
+
+### B. Hasil Inspeksi Bug Subtitle (`ID` jadi Portugis / `EN` melenceng)
+
+#### Akar Penyebab (Terverifikasi dari `src/utils/api.js` & skrip player live `https://embed.vidrift.net/p-2368432c6a.js`)
+1. **`localStorage['vidrift:sub-lang']` menimpa parameter `?sub=` di URL:** Di dalam skrip Vidrift (`if (savedSub && savedSub !== 'off') restoreSavedSub(); else if (!savedSub && subDefault) ...`), setelah satu kali track subtitle tersimpan di `localStorage` embed, Vidrift mengabaikan perubahan `?sub=id` atau `?sub=en` pada `iframe.src` di pemuatan berikutnya.
+2. **Mismatch kode ISO & fallback `list[0]` di Vidrift (`setSourceSubtitles`):** Beberapa sumber upstream (seperti MovieBox) mengembalikan bahasa Indonesia dengan kode `in` / `in_id`, sedangkan `setSourceSubtitles` melakukan pencocokan ketat `t.lang === want` dan jatuh ke `list[0]` bila `want` dan `en` tidak cocok — track indeks ke-0 ini sering kali **Portugis (`pt`)** atau bahasa default server lain.
+3. **Provider non-Vidrift tidak mendukung parameter subtitle di URL:** Di `src/utils/api.js`, `vidzee` (`langParam: null`) dan `vidnest` (`langParam: null`) memang tidak menerima parameter bahasa subtitle melalui query URL, namun sebelumnya tombol `Sub` langsung melakukan *toggle* tanpa keterangan ke pengguna.
+4. **Normalisasi & mode `off` di `api.js`:** Sebelumnya `getSourceUrl()` langsung menyisipkan nilai mentah `subtitleLang` ke `?sub=` tanpa normalisasi alias ISO dan tetap mengirim `?sub=off` alih-alih mengosongkan parameter.
+
+#### Contoh `iframe.src` Sebelum vs Sesudah Perbaikan (Kaguya-sama S1E2, TMDB `83121`)
+| Skenario | `iframe.src` Sebelum | `iframe.src` Sesudah (Tercatat pada E2E QA) |
+| :--- | :--- | :--- |
+| Vidrift + Sub **ID** | `https://embed.vidrift.net/embed/tv/83121/1/2?hide=next%2Cepisodes%2Ccast&brandColor=dd3324&sub=id` *(bisa diabaikan oleh `vidrift:sub-lang` lama)* | `https://embed.vidrift.net/embed/tv/83121/1/2?hide=next%2Cepisodes%2Ccast&brandColor=dd3324&sub=id` **+ `postMessage` `vidrift:get-state` / `vidrift:set` pencocokan ketat `id`/`in_id`/`Indonesian`** (terbukti langsung merender subtitle Indonesia `"PENGAKUAN"` saat pengujian live) |
+| Vidrift + Sub **EN** | `https://embed.vidrift.net/embed/tv/83121/1/2?hide=next%2Cepisodes%2Ccast&brandColor=dd3324&sub=en` *(tanpa override `vidrift:sub-lang`)* | `https://embed.vidrift.net/embed/tv/83121/1/2?hide=next%2Cepisodes%2Ccast&brandColor=dd3324&sub=en` **+ sinkronisasi `vidrift:set` ke track `en`/`English`** |
+| Vidrift + Sub **Off** | *(tidak tersedia; jika dikirim `off` menjadi `?sub=off`)* | `https://embed.vidrift.net/embed/tv/83121/1/2?hide=next%2Cepisodes%2Ccast&brandColor=dd3324` *(parameter `sub` dihapus + `vidrift:set { subtitle: "off" }`)* |
+| **Vidzee** | `https://player.vidzee.wtf/embed/tv/83121/1/2` *(silent no-op saat toggle Sub)* | `https://player.vidzee.wtf/embed/tv/83121/1/2` + **catatan jujur di Sub Picker:** *"Server Vidzee tidak mendukung parameter subtitle di URL — pilih sub langsung di Menu Video (Resolusi/Audio)."* |
+| **Vidnest** | `https://vidnest.fun/tv/83121/1/2` *(silent no-op saat toggle Sub)* | `https://vidnest.fun/tv/83121/1/2` + **catatan jujur di Sub Picker** (`Sub via Menu Video`) |
+
+---
+
+### C. Hasil Pengujian E2E D-Pad Otomatis (`1920×1080`, `http://localhost:5173/?tv=1`, Keyboard-Only)
+Pengujian dijalankan dengan Headless Chrome (`1920×1080`) menggunakan hanya input keyboard (`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Enter`, `Escape`) dan fixture TMDB lokal terisolasi (tanpa mengubah kode auth produksi):
+
+| # | Skenario Verifikasi | Hasil | Bukti Pengukuran |
+| :-: | :--- | :-: | :--- |
+| 1a | Sidebar Docked Left Rail saat collapsed | ✅ PASS | `left: 0`, `top: 0`, `width: 88px`, `height: 1080px`, tombol Back (`<`) & `.sidebar-bottom` Fullscreen tidak ada |
+| 1b | `ArrowLeft` dari Home memperlebar Sidebar & menampilkan label | ✅ PASS | `left: 0`, `width: 244px`, kelas `tv-sidebar-expanded`, semua 5 label (`Search`, `Home`, `Genres`, `Library`, `Settings`) memiliki `opacity: 1` |
+| 2 | Buka Serial TV → fokus awal di Hero Zone 0 | ✅ PASS | Fokus `[data-tv-zone="0"]` (`Play S1 E1`), `.main.scrollTop = 0` |
+| 3a | `ArrowDown` dari Hero masuk ke Zone 1 (Tab Season) | ✅ PASS | Fokus `[data-tv-zone="1"]` (`Season 1`) |
+| 3b | Kartu Episode 16:9 seragam (3/baris), 0 tombol `MORE`, 0 sinopsis di kartu | ✅ PASS | 6 kartu semua `559×316px` (`offsetHeight = 316`), Baris 1 `offsetTop = 835`, Baris 2 `offsetTop = 1175`, `moreButtons = 0`, sinopsis hanya di `.tv-ep-preview` |
+| 3c | `ArrowDown` ke baris 2 episode (`E4`) menggulir halaman ke bawah | ✅ PASS | Fokus `E4`, `.main.scrollTop = 467` |
+| 4 | `ArrowUp` berturut-turut: Baris 2 (`E4`) → Baris 1 (`E1`) → Tab Season → Hero Zone 0 | ✅ PASS | Fokus kembali ke `[data-tv-zone="0"]` (`Play S1 E1`) dan `.main.scrollTop` kembali tepat ke **`0`** (dari `467`) |
+| 5 | `Enter` pada kartu Episode 2 langsung membuka Fullscreen Player, 0 tumpukan kiri bawah | ✅ PASS | `.tv-player-fullscreen` + `<iframe>` terbuka langsung (tanpa modal detail), `.tv-player-hint` = `null`, `bottomLeftAetherEls = []`, petunjuk `Return: Keluar` di top bar |
+| 6a | D-Pad Picker `Sub` (`EN`/`ID`/`Off`) & `Server` (`Vidzee`/`Vidnest`/`Vidrift`) + `Escape` tutup picker | ✅ PASS | Exact `iframe.src` berubah akurat di tiap konfirmasi, catatan jujur tampil di Vidzee, `Escape` menutup picker tanpa keluar player |
+| 6b | Tombol `Menu Video (Resolusi/Audio)` + toast 2,5 detik + `Escape` kembali ke top HUD | ✅ PASS | Label tepat `Menu Video (Resolusi/Audio)`, toast `"Gunakan panah untuk kontrol player • Tekan Return untuk kembali ke bar atas"` tampil di atas-tengah, `Escape` mengembalikan top HUD (tidak terjebak iframe) |
+| 7 | `Escape` menutup player & memulihkan fokus ke kartu episode terakhir | ✅ PASS | Player tertutup dan fokus kembali tepat ke `[data-tv-zone="2"][data-ep-num="2"]` (`tv-ep-card tv-focused`) |
+
+**Total E2E Otomatis:** **11/11 PASS (0 gagal)**.
+
+---
+
+### D. Audit Statis & Build Produksi Akhir
+- **`npm run build`:** ✅ **LULUS (0 error)** — `vite v8.3.6` (`target: es2015`, `cssTarget: chrome61`), selesai dalam `4.32s`.
+- **Audit CSS Chromium 76 pada `src/styles/tv.css`:**
+  - `backdrop-filter`: **0 kemunculan** (di luar komentar header) ✅
+  - `inset:`: **0 kemunculan** ✅
+  - `:has(`: **0 kemunculan** (di luar komentar header) ✅
+  - Flexbox `gap:`: **0 kemunculan** ✅
+  - `aspect-ratio:`: **0 kemunculan** ✅
+- **Pemeriksaan Zona Terkunci (`git diff --name-only`):** **0 perubahan** pada `api/index.js`, `server.js`, `src/server/*`, `AdminDashboard.jsx`, `AuthGateModal.jsx`, `webAdapter.js`, `vercel.json`, `vite.config.mjs`, `public/config.xml`, `scripts/*`, `package.json`, `package-lock.json`. ✅

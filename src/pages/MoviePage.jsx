@@ -29,9 +29,11 @@ import {
   PLAYER_SANDBOX,
   IS_DESKTOP,
   sourceUsesCleanUa,
+  sourceSupportsSubParam,
   getNextNonAsyncSource,
   fetchImdbId,
 } from "../utils/api";
+import { normalizeSubtitleLang } from "../utils/subtitles";
 import {
   PlayIcon,
   BookmarkIcon,
@@ -166,16 +168,38 @@ export default function MoviePage({
     }, 60);
   }, []);
 
-  const handleTvCycleSource = useCallback(() => {
-    const idx = PLAYER_SOURCES.findIndex((s) => s.id === playerSource);
-    const next = PLAYER_SOURCES[(idx + 1) % PLAYER_SOURCES.length];
-    if (next) setPlayerSource(next.id);
-  }, [playerSource]);
+  const tvAvailableSources = useMemo(
+    () =>
+      PLAYER_SOURCES.map((s) => ({
+        id: s.id,
+        label: s.label,
+        note: s.note || null,
+        supportsSubParam: Boolean(s.langParam),
+      })),
+    [],
+  );
 
-  const handleTvToggleSub = useCallback(() => {
-    const cur = storage.get(STORAGE_KEYS.SUBTITLE_LANG) || "id";
-    const next = cur === "id" ? "en" : "id";
-    storage.set(STORAGE_KEYS.SUBTITLE_LANG, next);
+  const handleTvSelectSource = useCallback(
+    (srcIdVal) => {
+      if (!srcIdVal || srcIdVal === playerSource) return;
+      clearFailoverSource(`movie_${item.id}_${dubMode}`);
+      markAudioManual();
+      setPlayerSource(srcIdVal);
+      storage.set(STORAGE_KEYS.PLAYER_SOURCE, srcIdVal);
+      setM3u8Url(null);
+      setInterceptedSubs([]);
+      resolvedPlayerUrlRef.current = null;
+      setResolvedPlayerUrl(null);
+      resolvingUrlRef.current = false;
+      setResolvingUrl(false);
+      setResolveError(null);
+    },
+    [playerSource, item.id, dubMode, markAudioManual],
+  );
+
+  const handleTvSelectSub = useCallback((langCode) => {
+    const normalized = normalizeSubtitleLang(langCode) || "id";
+    storage.set(STORAGE_KEYS.SUBTITLE_LANG, normalized);
     window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
   }, []);
   // Always-current refs for interval callbacks, avoids stale closures without restarting the interval
@@ -1274,13 +1298,16 @@ export default function MoviePage({
                     isTvMode
                       ? {
                           title,
+                          sourceId: playerSource,
                           sourceLabel:
                             PLAYER_SOURCES.find((s) => s.id === playerSource)
                               ?.label || playerSource,
-                          subtitleLang: playerSubLang || "id",
+                          sources: tvAvailableSources,
+                          supportsSubParam: sourceSupportsSubParam(playerSource),
+                          subtitleLang: normalizeSubtitleLang(playerSubLang) || "id",
                           onClose: handleTvClosePlayer,
-                          onCycleSource: handleTvCycleSource,
-                          onToggleSubtitle: handleTvToggleSub,
+                          onSelectSource: handleTvSelectSource,
+                          onSelectSubtitle: handleTvSelectSub,
                         }
                       : undefined
                   }

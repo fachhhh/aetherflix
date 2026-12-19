@@ -1,3 +1,5 @@
+import { normalizeSubtitleLang } from "./subtitles";
+
 const TMDB_BASE = "https://api.themoviedb.org/3";
 const IMG_BASE = "https://image.tmdb.org/t/p";
 
@@ -330,8 +332,9 @@ export const getSourceUrl = (
     url.searchParams.set(src.colorParam, src.colorWithHash ? `#${hex}` : hex);
   }
 
-  if (subtitleLang && src.langParam) {
-    url.searchParams.set(src.langParam, subtitleLang);
+  const normalizedSub = normalizeSubtitleLang(subtitleLang);
+  if (normalizedSub && normalizedSub !== "off" && src.langParam) {
+    url.searchParams.set(src.langParam, normalizedSub);
   }
 
   Object.entries(extraParams).forEach(([key, value]) => {
@@ -342,6 +345,9 @@ export const getSourceUrl = (
 
   return url.toString();
 };
+
+export const sourceSupportsSubParam = (sourceId) =>
+  Boolean(PLAYER_SOURCES.find((s) => s.id === sourceId)?.langParam);
 
 // ── Per-source user agent ─────────────────────────────────────────────────────
 // Provided by the main process (buildCleanUserAgent() in index.js) via preload.

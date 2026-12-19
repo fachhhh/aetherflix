@@ -183,7 +183,9 @@ export default function Sidebar({
   return (
       <>
         {/* ── Desktop / Smart TV Navigation Rail ── */}
-        <aside className="sidebar desktop-only">
+        <aside
+          className={`sidebar desktop-only${isTvMode && tvSidebarActive ? " tv-sidebar-expanded" : ""}`}
+        >
           <div
             className="sidebar-logo"
             onClick={() => onNavigate("home")}
@@ -191,11 +193,12 @@ export default function Sidebar({
             style={{ position: "relative" }}
           >
             <AetherFlixLogo />
+            {isTvMode && <span className="tv-sidebar-brand">AetherFlix</span>}
             {seasonalEvent && seasonalEvent.render()}
           </div>
 
             <nav className="sidebar-pill" aria-label="Main">
-              {canGoBack && (
+              {!isTvMode && canGoBack && (
                 <SideBtn onClick={onBack} icon={<BackIcon />} label="Back (Ctrl+Z)" />
               )}
 
@@ -204,6 +207,7 @@ export default function Sidebar({
                 onClick={onSearch}
                 icon={<SearchIcon />}
                 label="Search  (⌘F)"
+                tvLabel="Search"
               />
               <SideBtn
                 btnRef={(el) => { tvNavRefs.current[1] = el; }}
@@ -211,6 +215,7 @@ export default function Sidebar({
                 onClick={() => onNavigate("home")}
                 icon={<HomeIcon />}
                 label="Home"
+                tvLabel="Home"
               />
               <SideBtn
                 btnRef={(el) => { tvNavRefs.current[2] = el; }}
@@ -218,6 +223,7 @@ export default function Sidebar({
                 onClick={() => onNavigate("genres")}
                 icon={<TagIcon />}
                 label="Genres"
+                tvLabel="Genres"
               />
               <SideBtn
                 btnRef={(el) => { tvNavRefs.current[3] = el; }}
@@ -225,6 +231,7 @@ export default function Sidebar({
                 onClick={() => onNavigate("history")}
                 icon={<HistoryIcon />}
                 label="Library & History"
+                tvLabel="Library"
               />
               {!isTvMode && (
                 <SideBtn
@@ -292,6 +299,7 @@ export default function Sidebar({
               onClick={() => onNavigate("settings")}
               icon={<SettingsIcon />}
               label="Settings"
+              tvLabel="Settings"
             />
           </nav>
 
@@ -324,44 +332,46 @@ export default function Sidebar({
             </div>
           )}
 
-          <div className="sidebar-bottom">
-            <SideBtn
-              onClick={onShowShortcuts}
-              icon={<HelpIcon />}
-              label="Help & Shortcuts (?)"
-            />
-            {window.electron && !window.electron?._isWebPolyfill ? (
-              <button
-                className="sidebar-btn"
-                onClick={() => window.electron?.quitApp?.()}
-                title="Quit App"
-                style={{ color: "#e53e3e" }}
-              >
-                <QuitIcon />
-                <span className="tooltip">Quit App</span>
-              </button>
-            ) : (
-              <button
-                className="sidebar-btn"
-                onClick={() => window.electron?.windowToggleMaximize?.()}
-                title="Fullscreen"
-              >
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+          {!isTvMode && (
+            <div className="sidebar-bottom">
+              <SideBtn
+                onClick={onShowShortcuts}
+                icon={<HelpIcon />}
+                label="Help & Shortcuts (?)"
+              />
+              {window.electron && !window.electron?._isWebPolyfill ? (
+                <button
+                  className="sidebar-btn"
+                  onClick={() => window.electron?.quitApp?.()}
+                  title="Quit App"
+                  style={{ color: "#e53e3e" }}
                 >
-                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
-                </svg>
-                <span className="tooltip">Fullscreen</span>
-              </button>
-            )}
-          </div>
+                  <QuitIcon />
+                  <span className="tooltip">Quit App</span>
+                </button>
+              ) : (
+                <button
+                  className="sidebar-btn"
+                  onClick={() => window.electron?.windowToggleMaximize?.()}
+                  title="Fullscreen"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                  </svg>
+                  <span className="tooltip">Fullscreen</span>
+                </button>
+              )}
+            </div>
+          )}
         </aside>
 
             {/* ── Mobile Top Header (Phones) ── */ }
@@ -492,7 +502,7 @@ export default function Sidebar({
   );
 }
 
-function SideBtn({ active, onClick, icon, label, badge, btnRef }) {
+function SideBtn({ active, onClick, icon, label, tvLabel, badge, btnRef }) {
   return (
     <button
       ref={btnRef}
@@ -502,8 +512,9 @@ function SideBtn({ active, onClick, icon, label, badge, btnRef }) {
       aria-label={label}
       aria-current={active ? "page" : undefined}
     >
-      {icon}
-      <span className="tooltip">{label}</span>
+      <span className="sidebar-btn-icon">{icon}</span>
+      {isTvMode && tvLabel && <span className="tv-sidebar-label">{tvLabel}</span>}
+      {!isTvMode && <span className="tooltip">{label}</span>}
       {badge && (
         <span
           style={{

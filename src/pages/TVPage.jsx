@@ -39,9 +39,11 @@ import {
   PLAYER_SANDBOX,
   IS_DESKTOP,
   sourceUsesCleanUa,
+  sourceSupportsSubParam,
   getNextNonAsyncSource,
   fetchImdbId,
 } from "../utils/api";
+import { normalizeSubtitleLang } from "../utils/subtitles";
 import {
   BookmarkIcon,
   BookmarkFillIcon,
@@ -94,7 +96,11 @@ import { ExtraRatingChips, TvmazeSchedule } from "../components/ExtraRatings";
 import { useAudioLangPreference } from "../utils/useAudioLangPreference";
 import { isTvMode } from "../utils/tvMode";
 import { setGamepadFocus } from "../utils/gamepadSpatialNav";
-import { pushTvFocusLayer, popTvFocusLayer } from "../utils/useTvGridController";
+import {
+  pushTvFocusLayer,
+  popTvFocusLayer,
+  setTvGridActive,
+} from "../utils/useTvGridController";
 import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
 
@@ -1881,53 +1887,417 @@ export default function TVPage({
 
   const handleTvClosePlayer = useCallback(() => {
     setPlaying(false);
-    const epNum = lastPlayedEpNumRef.current;
-    setTimeout(() => {
-      const card =
-        (epNum != null &&
-          document.querySelector(`.episode-card[data-ep-num="${epNum}"]`)) ||
-        document.querySelector(".episode-card");
-      if (card) setGamepadFocus(card, { scroll: true });
-    }, 70);
   }, []);
 
-  const handleTvCycleSource = useCallback(() => {
-    const avail = PLAYER_SOURCES.filter((s) => !s.movieOnly);
-    const idx = avail.findIndex((s) => s.id === playerSource);
-    const next = avail[(idx + 1) % avail.length];
-    if (next) setPlayerSource(next.id);
-  }, [playerSource]);
+  const tvAvailableSources = useMemo(
+    () =>
+      PLAYER_SOURCES.filter((s) => !s.movieOnly).map((s) => ({
+        id: s.id,
+        label: s.label,
+        note: s.note || null,
+        supportsSubParam: Boolean(s.langParam),
+      })),
+    [],
+  );
 
-  const handleTvToggleSub = useCallback(() => {
-    const cur = storage.get(STORAGE_KEYS.SUBTITLE_LANG) || "id";
-    const next = cur === "id" ? "en" : "id";
-    storage.set(STORAGE_KEYS.SUBTITLE_LANG, next);
+  const handleTvSelectSource = useCallback(
+    (srcIdVal) => {
+      if (!srcIdVal || srcIdVal === playerSource) return;
+      markAudioManual();
+      if (selectedEp) {
+        clearFailoverSource(
+          `tv_${item.id}_s${selectedSeason}_e${selectedEp.episode_number}_${dubMode}`,
+        );
+      }
+      setPlayerSource(srcIdVal);
+      storage.set(STORAGE_KEYS.PLAYER_SOURCE, srcIdVal);
+      setM3u8Url(null);
+      setInterceptedSubs([]);
+      resolvedPlayerUrlRef.current = null;
+      setResolvedPlayerUrl(null);
+      resolvingUrlRef.current = false;
+      setResolvingUrl(false);
+      setResolveError(null);
+    },
+    [playerSource, markAudioManual, selectedEp, item.id, selectedSeason, dubMode],
+  );
+
+  const handleTvSelectSub = useCallback((langCode) => {
+    const normalized = normalizeSubtitleLang(langCode) || "id";
+    storage.set(STORAGE_KEYS.SUBTITLE_LANG, normalized);
     window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
   }, []);
 
-  // Auto-seed TV episode preview & initial episode focus when season loads
-  useEffect(() => {
-    if (!isTvMode || loading || loadingSeason || playing) return;
-    if (currentSeasonEpisodes && currentSeasonEpisodes.length > 0) {
-      setTvPreviewEp((prev) => prev || currentSeasonEpisodes[0]);
-      const t = setTimeout(() => {
-        const targetEp = lastPlayedEpNumRef.current;
-        const el =
-          (targetEp != null &&
-            document.querySelector(`.episode-card[data-ep-num="${targetEp}"]`)) ||
-          document.querySelector(".episode-card");
-        if (el) setGamepadFocus(el, { scroll: false });
-      }, 90);
-      return () => clearTimeout(t);
+  // Pick the best Play / Continue episode for the TV Mode Hero primary action
+  const tvHeroPlayTarget = useMemo(() => {
+    if (!currentSeasonEpisodes || currentSeasonEpisodes.length === 0) return null;
+    const inProgress = currentSeasonEpisodes.find((ep) => {
+      if (isUnreleased(ep.air_date)) return false;
+      const pk = `tv_${item.id}_s${selectedSeason}e${ep.episode_number}`;
+      const pct = progress?.[pk] || 0;
+      return pct > 0 && !watched?.[pk];
+    });
+    if (inProgress) return { ep: inProgress, resume: true };
+    const firstUnwatched = currentSeasonEpisodes.find((ep) => {
+      if (isUnreleased(ep.air_date)) return false;
+      const pk = `tv_${item.id}_s${selectedSeason}e${ep.episode_number}`;
+      return !watched?.[pk];
+    });
+    if (firstUnwatched) {
+      return { ep: firstUnwatched, resume: firstUnwatched.episode_number > 1 };
     }
-  }, [loading, loadingSeason, selectedSeason, playing, currentSeasonEpisodes?.length]);
+    const firstReleased = currentSeasonEpisodes.find(
+      (ep) => !isUnreleased(ep.air_date),
+    );
+    return firstReleased ? { ep: firstReleased, resume: false } : null;
+  }, [currentSeasonEpisodes, item.id, selectedSeason, progress, watched]);
+
+  // ── Deterministic 3-Zone TV D-Pad Focus Controller (TV Mode Only) ──────────
+  // Zone 0: Hero action buttons (resets scrollTop = 0)
+  // Zone 1: Season selector tabs
+  // Zone 2: 3-column 16:9 Episode grid
+  const tvDetailRootRef = useRef(null);
+  const tvZoneRef = useRef(0);
+  const tvIdxRef = useRef(0);
+  const tvFocusedElRef = useRef(null);
+  const wasPlayingRef = useRef(false);
+  const currentSeasonEpisodesRef = useRef(currentSeasonEpisodes);
+  currentSeasonEpisodesRef.current = currentSeasonEpisodes;
+  const playEpisodeRef = useRef(playEpisode);
+  playEpisodeRef.current = playEpisode;
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+  const restrictedRef = useRef(restricted);
+  restrictedRef.current = restricted;
+
+  const getTvZoneEls = useCallback((zone) => {
+    const root = tvDetailRootRef.current;
+    if (!root) return [];
+    return Array.from(
+      root.querySelectorAll(`[data-tv-zone="${zone}"]:not(:disabled)`),
+    );
+  }, []);
+
+  const focusTvZone = useCallback(
+    (zone, idx = 0, { scroll = true } = {}) => {
+      if (!isTvMode) return false;
+      const root = tvDetailRootRef.current;
+      if (!root) return false;
+
+      if (tvFocusedElRef.current) {
+        tvFocusedElRef.current.classList.remove("tv-focused", "gamepad-focused");
+        tvFocusedElRef.current = null;
+      }
+      root
+        .querySelectorAll(".tv-focused, .gamepad-focused")
+        .forEach((n) => n.classList.remove("tv-focused", "gamepad-focused"));
+
+      let targetZone = zone;
+      let els = getTvZoneEls(targetZone);
+      if (!els.length) {
+        if (targetZone === 1) {
+          els = getTvZoneEls(2);
+          targetZone = els.length ? 2 : 0;
+          if (!els.length) els = getTvZoneEls(0);
+        } else if (targetZone === 2) {
+          els = getTvZoneEls(1);
+          targetZone = els.length ? 1 : 0;
+          if (!els.length) els = getTvZoneEls(0);
+        }
+      }
+      if (!els.length) return false;
+
+      const safeIdx = Math.max(0, Math.min(idx, els.length - 1));
+      const targetEl = els[safeIdx];
+      tvZoneRef.current = targetZone;
+      tvIdxRef.current = safeIdx;
+      targetEl.classList.add("tv-focused");
+      tvFocusedElRef.current = targetEl;
+
+      try {
+        targetEl.focus({ preventScroll: true });
+      } catch {
+        try {
+          targetEl.focus();
+        } catch {}
+      }
+
+      if (targetZone === 0) {
+        const mainEl = document.querySelector(".main");
+        if (mainEl) mainEl.scrollTop = 0;
+        try {
+          window.scrollTo(0, 0);
+        } catch {}
+      } else if (scroll) {
+        const mainEl = document.querySelector(".main");
+        if (mainEl) {
+          const mainRect = mainEl.getBoundingClientRect();
+          const elRect = targetEl.getBoundingClientRect();
+          const pad = 56;
+          if (elRect.top < mainRect.top + pad) {
+            mainEl.scrollTop = Math.max(
+              0,
+              mainEl.scrollTop - (mainRect.top + pad - elRect.top),
+            );
+          } else if (elRect.bottom > mainRect.bottom - pad) {
+            mainEl.scrollTop += elRect.bottom - (mainRect.bottom - pad);
+          }
+        }
+      }
+
+      if (targetZone === 2) {
+        const epNum = Number(targetEl.getAttribute("data-ep-num"));
+        const ep = (currentSeasonEpisodesRef.current || []).find(
+          (e) => e.episode_number === epNum,
+        );
+        if (ep) handleTvPreviewEpisode(ep);
+      }
+
+      return true;
+    },
+    [getTvZoneEls, handleTvPreviewEpisode],
+  );
+
+  // Reset 3-zone coordinates when switching to a different series
+  useEffect(() => {
+    if (!isTvMode) return;
+    tvZoneRef.current = 0;
+    tvIdxRef.current = 0;
+    lastPlayedEpNumRef.current = null;
+    wasPlayingRef.current = false;
+  }, [item.id]);
+
+  // Track playing -> closed transition so we restore focus to the exact episode card
+  useEffect(() => {
+    if (!isTvMode) return;
+    if (playing) {
+      wasPlayingRef.current = true;
+    }
+  }, [playing]);
+
+  // Seed episode preview whenever a season finishes loading
+  useEffect(() => {
+    if (!isTvMode || loading || loadingSeason) return;
+    if (currentSeasonEpisodes && currentSeasonEpisodes.length > 0) {
+      setTvPreviewEp(currentSeasonEpisodes[0]);
+    }
+  }, [loading, loadingSeason, selectedSeason, currentSeasonEpisodes]);
+
+  // Apply initial Zone 0 focus, restore Zone 2 focus after closing player, or maintain Zone 1 on season switch
+  const tvModalOpen = Boolean(
+    showTrailer || showCast || showDownload || showBlockedModal || epMenu || seasonMenu,
+  );
+
+  useEffect(() => {
+    if (!isTvMode || loading || playing || tvModalOpen) return;
+
+    const t = setTimeout(() => {
+      if (wasPlayingRef.current) {
+        wasPlayingRef.current = false;
+        const epCards = getTvZoneEls(2);
+        const epNum = lastPlayedEpNumRef.current;
+        const epIdx =
+          epNum != null
+            ? epCards.findIndex(
+                (el) => Number(el.getAttribute("data-ep-num")) === epNum,
+              )
+            : -1;
+        if (epCards.length > 0) {
+          focusTvZone(2, epIdx >= 0 ? epIdx : 0, { scroll: true });
+          return;
+        }
+      }
+
+      if (tvZoneRef.current === 1) {
+        const seasonBtns = getTvZoneEls(1);
+        const activeSeasonIdx = seasonBtns.findIndex((b) =>
+          b.classList.contains("active"),
+        );
+        focusTvZone(1, activeSeasonIdx >= 0 ? activeSeasonIdx : tvIdxRef.current, {
+          scroll: false,
+        });
+      } else if (tvZoneRef.current === 2 && !loadingSeason) {
+        focusTvZone(2, tvIdxRef.current, { scroll: false });
+      } else {
+        focusTvZone(0, 0, { scroll: true });
+      }
+    }, 60);
+
+    return () => clearTimeout(t);
+  }, [
+    loading,
+    loadingSeason,
+    playing,
+    tvModalOpen,
+    selectedSeason,
+    currentSeasonEpisodes?.length,
+    getTvZoneEls,
+    focusTvZone,
+  ]);
+
+  // Capture TV D-Pad keys while on TV detail page (stand down when player or modal is open)
+  useEffect(() => {
+    if (!isTvMode || loading || playing || tvModalOpen) {
+      if (isTvMode) setTvGridActive(false);
+      return;
+    }
+
+    setTvGridActive(true);
+    let lastRepeatTs = 0;
+    const EP_COLS = 3;
+
+    function onTvDetailKeyDown(e) {
+      if (
+        document.querySelector(
+          '[data-gamepad-scope="modal"], .modal-overlay, .tv-exit-overlay',
+        )
+      ) {
+        return;
+      }
+
+      const k = e.key;
+      const kc = e.keyCode;
+
+      const isBack =
+        k === "Escape" ||
+        k === "Back" ||
+        k === "BrowserBack" ||
+        k === "XF86Back" ||
+        k === "Backspace" ||
+        kc === 10009 ||
+        kc === 27 ||
+        kc === 8 ||
+        kc === 4;
+
+      if (isBack) {
+        e.preventDefault();
+        e.stopPropagation();
+        onBackRef.current?.();
+        return;
+      }
+
+      let dir = null;
+      if (k === "ArrowLeft" || k === "Left" || kc === 37) dir = "left";
+      else if (k === "ArrowRight" || k === "Right" || kc === 39) dir = "right";
+      else if (k === "ArrowUp" || k === "Up" || kc === 38) dir = "up";
+      else if (k === "ArrowDown" || k === "Down" || kc === 40) dir = "down";
+
+      if (dir) {
+        e.preventDefault();
+        e.stopPropagation();
+        const now = Date.now();
+        if (e.repeat && now - lastRepeatTs < 80) return;
+        lastRepeatTs = now;
+
+        const zone = tvZoneRef.current;
+        const idx = tvIdxRef.current;
+        const els = getTvZoneEls(zone);
+        if (!els.length) {
+          focusTvZone(0, 0);
+          return;
+        }
+
+        if (zone === 0) {
+          if (dir === "left" && idx > 0) focusTvZone(0, idx - 1);
+          else if (dir === "right" && idx < els.length - 1) focusTvZone(0, idx + 1);
+          else if (dir === "up") focusTvZone(0, idx);
+          else if (dir === "down") {
+            const seasonBtns = getTvZoneEls(1);
+            if (seasonBtns.length) {
+              const activeS = seasonBtns.findIndex((b) =>
+                b.classList.contains("active"),
+              );
+              focusTvZone(1, activeS >= 0 ? activeS : 0);
+            } else {
+              focusTvZone(2, 0);
+            }
+          }
+          return;
+        }
+
+        if (zone === 1) {
+          if (dir === "left" && idx > 0) focusTvZone(1, idx - 1);
+          else if (dir === "right" && idx < els.length - 1) focusTvZone(1, idx + 1);
+          else if (dir === "up") {
+            // Zone 1 -> Zone 0 (Hero) and force scrollTop = 0
+            focusTvZone(0, 0, { scroll: true });
+          } else if (dir === "down") {
+            const epCards = getTvZoneEls(2);
+            if (epCards.length) focusTvZone(2, 0);
+          }
+          return;
+        }
+
+        if (zone === 2) {
+          if (dir === "left") {
+            if (idx > 0) focusTvZone(2, idx - 1);
+          } else if (dir === "right") {
+            if (idx < els.length - 1) focusTvZone(2, idx + 1);
+          } else if (dir === "up") {
+            if (idx >= EP_COLS) {
+              focusTvZone(2, idx - EP_COLS);
+            } else {
+              // Top row of episodes -> jump up to active Season tab (or Hero if no seasons)
+              const seasonBtns = getTvZoneEls(1);
+              if (seasonBtns.length) {
+                const activeS = seasonBtns.findIndex((b) =>
+                  b.classList.contains("active"),
+                );
+                focusTvZone(1, activeS >= 0 ? activeS : 0);
+              } else {
+                focusTvZone(0, 0, { scroll: true });
+              }
+            }
+          } else if (dir === "down") {
+            if (idx + EP_COLS < els.length) {
+              focusTvZone(2, idx + EP_COLS);
+            } else if (
+              Math.floor(idx / EP_COLS) <
+              Math.floor((els.length - 1) / EP_COLS)
+            ) {
+              focusTvZone(2, els.length - 1);
+            }
+          }
+        }
+        return;
+      }
+
+      if (k === "Enter" || k === "Select" || kc === 13) {
+        e.preventDefault();
+        e.stopPropagation();
+        const zone = tvZoneRef.current;
+        const idx = tvIdxRef.current;
+        const els = getTvZoneEls(zone);
+        const target = els[idx];
+        if (!target) return;
+
+        if (zone === 2) {
+          const epNum = Number(target.getAttribute("data-ep-num"));
+          const ep = (currentSeasonEpisodesRef.current || []).find(
+            (itemEp) => itemEp.episode_number === epNum,
+          );
+          if (ep && !restrictedRef.current && !isUnreleased(ep.air_date)) {
+            playEpisodeRef.current(ep);
+          }
+        } else {
+          target.click();
+        }
+      }
+    }
+
+    window.addEventListener("keydown", onTvDetailKeyDown, true);
+    return () => {
+      setTvGridActive(false);
+      window.removeEventListener("keydown", onTvDetailKeyDown, true);
+    };
+  }, [loading, playing, tvModalOpen, getTvZoneEls, focusTvZone]);
 
   const currentEpWatched = currentProgressKey
     ? !!watched?.[currentProgressKey]
     : false;
 
   return (
-    <div className="fade-in">
+    <div className="fade-in" ref={tvDetailRootRef}>
       {loading && (
         <div className="loader">
           <div className="spinner" />
@@ -2019,6 +2389,25 @@ export default function TVPage({
                 <TvmazeSchedule tvmaze={tvmaze} />
                 <p className="detail-overview">{displayOverview}</p>
                 <div className="detail-actions">
+                  {isTvMode && !restricted && (
+                    <button
+                      type="button"
+                      data-tv-zone="0"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        if (tvHeroPlayTarget?.ep) {
+                          playEpisode(tvHeroPlayTarget.ep);
+                        }
+                      }}
+                    >
+                      <PlayIcon />{" "}
+                      {tvHeroPlayTarget?.ep
+                        ? tvHeroPlayTarget.resume
+                          ? `Continue S${selectedSeason} E${tvHeroPlayTarget.ep.episode_number}`
+                          : `Play S${selectedSeason} E${tvHeroPlayTarget.ep.episode_number}`
+                        : "Play"}
+                    </button>
+                  )}
                   {trailerKey &&
                     (restricted ? (
                       <button
@@ -2030,6 +2419,7 @@ export default function TVPage({
                       </button>
                     ) : (
                       <button
+                        data-tv-zone={isTvMode ? "0" : undefined}
                         className="btn btn-secondary"
                         onClick={() => setShowTrailer(true)}
                       >
@@ -2037,16 +2427,25 @@ export default function TVPage({
                       </button>
                     ))}
                   <button
+                    data-tv-zone={isTvMode ? "0" : undefined}
                     className="btn btn-secondary"
                     onClick={() => setShowCast(true)}
                   >
                     <CastIcon /> {t("tv.cast")}
                   </button>
-                  <button className="btn btn-secondary" onClick={onSave}>
+                  <button
+                    data-tv-zone={isTvMode ? "0" : undefined}
+                    className="btn btn-secondary"
+                    onClick={onSave}
+                  >
                     {isSaved ? <BookmarkFillIcon /> : <BookmarkIcon />}
                     {isSaved ? t("tv.saved") : t("common.save")}
                   </button>
-                  <button className="btn btn-ghost" onClick={onBack}>
+                  <button
+                    data-tv-zone={isTvMode ? "0" : undefined}
+                    className="btn btn-ghost"
+                    onClick={onBack}
+                  >
                     <BackIcon /> {t("tv.back")}
                   </button>
                 </div>
@@ -2422,13 +2821,16 @@ export default function TVPage({
                         isTvMode
                           ? {
                               title: `${title} · S${selectedSeason} E${selectedEp?.episode_number || 1}${selectedEp?.name ? ` — ${selectedEp.name}` : ""}`,
+                              sourceId: playerSource,
                               sourceLabel:
                                 PLAYER_SOURCES.find((s) => s.id === playerSource)
                                   ?.label || playerSource,
-                              subtitleLang: playerSubLang || "id",
+                              sources: tvAvailableSources,
+                              supportsSubParam: sourceSupportsSubParam(playerSource),
+                              subtitleLang: normalizeSubtitleLang(playerSubLang) || "id",
                               onClose: handleTvClosePlayer,
-                              onCycleSource: handleTvCycleSource,
-                              onToggleSubtitle: handleTvToggleSub,
+                              onSelectSource: handleTvSelectSource,
+                              onSelectSubtitle: handleTvSelectSub,
                             }
                           : undefined
                       }
@@ -2799,6 +3201,7 @@ export default function TVPage({
                   return (
                     <button
                       key={s.season_number}
+                      data-tv-zone={isTvMode ? "1" : undefined}
                       className={`season-btn ${selectedSeason === s.season_number ? (isTvMode ? "active tv-selected" : "active") : ""} ${sw === "all" ? "season-watched" : sw.startsWith("some") ? "season-partial" : ""}`}
                       onClick={() => setSelectedSeason(s.season_number)}
                       onContextMenu={(e) => {
@@ -2872,7 +3275,7 @@ export default function TVPage({
             )}
             {!loadingSeason &&
               (seasonData?.episodes || episodeGroupCurrentEpisodes?.length) && (
-                <div className="episodes-grid">
+                <div className={isTvMode ? "tv-episodes-grid" : "episodes-grid"}>
                   {currentSeasonEpisodes.map((ep) => {
                     const pk = `tv_${item.id}_s${selectedSeason}e${ep.episode_number}`;
                     return (
@@ -3007,6 +3410,91 @@ const EpisodeCard = memo(function EpisodeCard({
   const epDownload =
     downloadsByEpisodeKey.get(`s${selectedSeason}e${ep.episode_number}`) ??
     null;
+
+  // ── Samsung Tizen TV Mode: 16:9 Full-Bleed Landscape Card (no MORE, no synopsis) ──
+  if (isTvMode) {
+    return (
+      <div
+        tabIndex={0}
+        role="button"
+        data-tv-zone="2"
+        data-ep-num={ep.episode_number}
+        className={`tv-ep-card ${isPlaying ? "playing" : ""} ${epWatched ? "ep-watched" : ""} ${restricted ? "episode-card--restricted" : ""} ${epUnreleased ? "episode-card--unreleased" : ""}`}
+        onClick={() => (restricted || epUnreleased ? null : onPlay(ep))}
+        onFocus={() => onTvFocus && onTvFocus(ep)}
+        onMouseEnter={() => onTvFocus && onTvFocus(ep)}
+        onKeyDown={(e) => {
+          if (
+            (e.key === "Enter" || e.key === "Select" || e.keyCode === 13) &&
+            !restricted &&
+            !epUnreleased
+          ) {
+            e.preventDefault();
+            onPlay(ep);
+          }
+        }}
+        style={epUnreleased ? { cursor: "default" } : undefined}
+      >
+        {ep.still_path ? (
+          <img
+            className="tv-ep-card-img"
+            src={imgUrl(ep.still_path, "w500")}
+            alt={ep.name || `Episode ${ep.episode_number}`}
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          <div className="tv-ep-card-fallback">
+            <PlayIcon />
+          </div>
+        )}
+
+        {restricted ? (
+          <div className="episode-restricted-overlay">
+            🔒<span>{t("tv.episodes.inappropriateAge")}</span>
+          </div>
+        ) : epUnreleased ? (
+          <div className="episode-restricted-overlay">
+            🔒<span>{t("tv.episodes.unreleased")}</span>
+            <span>{getDaysUntilRelease(ep.air_date)}</span>
+          </div>
+        ) : null}
+
+        {isPlaying && (
+          <div className="episode-playing-badge">
+            <span className="episode-playing-dot" />
+            {t("tv.episodes.playing")}
+          </div>
+        )}
+
+        <div className="tv-ep-card-scrim">
+          <div className="tv-ep-card-meta">
+            <span>
+              E{ep.episode_number}
+              {ep.runtime ? ` · ${ep.runtime}m` : ""}
+            </span>
+            {epWatched && (
+              <span className="tv-ep-card-watched">
+                <WatchedIcon size={16} />
+              </span>
+            )}
+          </div>
+          <div className="tv-ep-card-title">
+            {ep.name || `Episode ${ep.episode_number}`}
+          </div>
+        </div>
+
+        {!epWatched && epPct > 0 && (
+          <div className="tv-ep-card-progress">
+            <div
+              className="tv-ep-card-progress-fill"
+              style={{ width: `${Math.min(epPct, 100)}%` }}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
